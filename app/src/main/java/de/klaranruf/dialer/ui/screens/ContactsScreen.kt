@@ -103,7 +103,7 @@ fun ContactsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (searchQuery.isBlank()) "Keine Kontakte gefunden" else "Kein Treffer für "$searchQuery"",
+                    text = if (searchQuery.isBlank()) "Keine Kontakte gefunden" else "Kein Treffer für „$searchQuery“",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
