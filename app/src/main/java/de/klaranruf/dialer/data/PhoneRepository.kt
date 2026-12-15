@@ -11,6 +11,7 @@ import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
+import de.klaranruf.dialer.telecom.DiagLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,22 +30,27 @@ object PhoneRepository {
         return try {
             if (hasPermission(context, Manifest.permission.CALL_PHONE)) {
                 val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+                val defPkg = runCatching { telecomManager.defaultDialerPackage }.getOrNull()
+                DiagLog.log(context, "placeCall() -> defaultDialer=$defPkg")
                 telecomManager.placeCall(uri, Bundle())
                 true
             } else {
+                DiagLog.log(context, "placeCall() abgebrochen: CALL_PHONE fehlt -> ACTION_DIAL Fallback")
                 val dialIntent = Intent(Intent.ACTION_DIAL, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(dialIntent)
                 false
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            DiagLog.log(context, "placeCall() Exception: ${e.javaClass.simpleName}: ${e.message}")
             try {
                 val fallback = Intent(Intent.ACTION_DIAL, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(fallback)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+            DiagLog.log(context, "placeCall() Exception: ${e.javaClass.simpleName}: ${e.message}")
                 // Ignore if no dialer handles tel:
             }
             false
@@ -73,7 +79,8 @@ object PhoneRepository {
                     return@withContext CallerInfo(displayName = name, photoUri = photo)
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            DiagLog.log(context, "placeCall() Exception: ${e.javaClass.simpleName}: ${e.message}")
             // Safely ignore SecurityException or provider errors
         }
         null
@@ -124,7 +131,8 @@ object PhoneRepository {
                     )
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            DiagLog.log(context, "placeCall() Exception: ${e.javaClass.simpleName}: ${e.message}")
             // Return whatever was safely loaded
         }
         entries
@@ -139,7 +147,8 @@ object PhoneRepository {
                 arrayOf(entryId.toString())
             )
             rows > 0
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            DiagLog.log(context, "placeCall() Exception: ${e.javaClass.simpleName}: ${e.message}")
             false
         }
     }
@@ -149,7 +158,8 @@ object PhoneRepository {
         try {
             context.contentResolver.delete(CallLog.Calls.CONTENT_URI, null, null)
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            DiagLog.log(context, "placeCall() Exception: ${e.javaClass.simpleName}: ${e.message}")
             false
         }
     }
@@ -215,7 +225,8 @@ object PhoneRepository {
                     )
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            DiagLog.log(context, "placeCall() Exception: ${e.javaClass.simpleName}: ${e.message}")
             // Ignore permission or provider exceptions
         }
         results

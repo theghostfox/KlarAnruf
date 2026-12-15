@@ -2,9 +2,9 @@ package de.klaranruf.dialer.telecom
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.OutcomeReceiver
 import android.os.SystemClock
@@ -17,7 +17,6 @@ import android.telecom.VideoProfile
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.ServiceCompat
 import de.klaranruf.dialer.InCallActivity
 import de.klaranruf.dialer.audio.AudioEndpointKind
 import de.klaranruf.dialer.audio.AudioEndpointOption
@@ -61,14 +60,28 @@ class KlarInCallService : InCallService() {
 
     override fun onCreate() {
         super.onCreate()
+        DiagLog.init(this)
+        DiagLog.log(this, "KlarInCallService.onCreate()")
         AudioPreferences.init(this)
         CallNotificationManager.ensureChannels(this)
         CallManager.attachService(this)
     }
 
+    override fun onBind(intent: Intent?): IBinder? {
+        val binder = super.onBind(intent)
+        DiagLog.log(this, "KlarInCallService.onBind(action=${intent?.action}) -> binder=${binder != null}")
+        return binder
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        DiagLog.log(this, "KlarInCallService.onUnbind()")
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        DiagLog.log(this, "KlarInCallService.onDestroy()")
         cancelScheduledEnforcements()
-        clearForegroundAndNotification()
+        clearCallNotification()
         trackedCalls.forEach { call ->
             callCallbacks[call]?.let { call.unregisterCallback(it) }
         }
@@ -83,40 +96,47 @@ class KlarInCallService : InCallService() {
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
+        try {
+            val initialState = call.compatState()
+            DiagLog.log(this, "onCallAdded(state=$initialState, mode=${AudioPreferences.current.mode.id})")
 
-        if (trackedCalls.isEmpty()) {
-            isManuallyOverriddenForCall = false
-        }
-
-        val callId = "call_${idCounter.getAndIncrement()}"
-        trackedCalls.add(call)
-        callIds[call] = callId
-
-        val callback = object : Call.Callback() {
-            override fun onStateChanged(call: Call, state: Int) {
-                handleCallUpdated(state)
+            if (trackedCalls.isEmpty()) {
+                isManuallyOverriddenForCall = false
             }
 
-            override fun onDetailsChanged(call: Call, details: Call.Details) {
-                resolveCallerInfoAsync(call)
-                publishStateAndNotification()
+            val callId = "call_${idCounter.getAndIncrement()}"
+            trackedCalls.add(call)
+            callIds[call] = callId
+
+            val callback = object : Call.Callback() {
+                override fun onStateChanged(call: Call, state: Int) {
+                    handleCallUpdated(state)
+                }
+
+                override fun onDetailsChanged(call: Call, details: Call.Details) {
+                    resolveCallerInfoAsync(call)
+                    publishStateAndNotification()
+                }
             }
-        }
-        callCallbacks[call] = callback
-        call.registerCallback(callback)
+            callCallbacks[call] = callback
+            call.registerCallback(callback)
 
-        resolveCallerInfoAsync(call)
-        publishStateAndNotification()
-        launchInCallUi()
+            resolveCallerInfoAsync(call)
+            publishStateAndNotification()
+            launchInCallUi()
 
-        val initialState = call.compatState()
-        if (!initialState.isRingingState()) {
-            scheduleAudioEnforcementBurst("call_added_outgoing")
+            if (!initialState.isRingingState()) {
+                scheduleAudioEnforcementBurst("call_added_outgoing")
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Unexpected error in onCallAdded", t)
+            DiagLog.log(this, "FEHLER onCallAdded: ${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
     override fun onCallRemoved(call: Call) {
         super.onCallRemoved(call)
+        DiagLog.log(this, "onCallRemoved()")
         callCallbacks.remove(call)?.let { call.unregisterCallback(it) }
         trackedCalls.remove(call)
         callIds.remove(call)
@@ -126,7 +146,7 @@ class KlarInCallService : InCallService() {
             cancelScheduledEnforcements()
             isManuallyOverriddenForCall = false
             isMutedState = false
-            clearForegroundAndNotification()
+            clearCallNotification()
         }
         publishStateAndNotification()
     }
@@ -136,12 +156,15 @@ class KlarInCallService : InCallService() {
         super.onCallEndpointChanged(callEndpoint)
         currentCallEndpointApi34 = callEndpoint
         isEnforcingInFlight = false
+        DiagLog.log(this, "onCallEndpointChanged(type=${callEndpoint.endpointType}, name=${callEndpoint.endpointName})")
 
         val settings = AudioPreferences.current
-        val jumpedToBluetooth = callEndpoint.endpointType == CallEndpoint.TYPE_BLUETOOTH
+        val isExternalWireless = callEndpoint.endpointType == CallEndpoint.TYPE_BLUETOOTH ||
+            callEndpoint.endpointType == CallEndpoint.TYPE_STREAMING ||
+            callEndpoint.endpointType == CallEndpoint.TYPE_UNKNOWN
         val shouldReEnforce = trackedCalls.isNotEmpty() &&
             !hasOnlyRingingCalls() &&
-            (!jumpedToBluetooth || settings.enforceOnBluetoothReconnect)
+            (!isExternalWireless || settings.enforceOnBluetoothReconnect)
 
         if (shouldReEnforce) {
             enforceAudioPolicyIfNeeded("endpoint_changed_${callEndpoint.endpointType}")
@@ -153,6 +176,8 @@ class KlarInCallService : InCallService() {
     override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) {
         super.onAvailableCallEndpointsChanged(availableEndpoints)
         availableCallEndpointsApi34 = availableEndpoints
+        val summary = availableEndpoints.joinToString(",") { "${it.endpointType}:${it.endpointName}" }
+        DiagLog.log(this, "onAvailableCallEndpointsChanged([$summary])")
         if (trackedCalls.isNotEmpty() && !hasOnlyRingingCalls()) {
             enforceAudioPolicyIfNeeded("available_endpoints_changed")
         }
@@ -185,6 +210,7 @@ class KlarInCallService : InCallService() {
 
     fun answerIncomingCall() {
         val ringing = trackedCalls.firstOrNull { it.compatState().isRingingState() } ?: return
+        DiagLog.log(this, "answerIncomingCall()")
         ringing.answer(VideoProfile.STATE_AUDIO_ONLY)
         scheduleAudioEnforcementBurst("answered_call")
         launchInCallUi()
@@ -240,6 +266,7 @@ class KlarInCallService : InCallService() {
     }
 
     fun selectAudioEndpointManually(option: AudioEndpointOption) {
+        DiagLog.log(this, "selectAudioEndpointManually(${option.displayName})")
         if (AudioPreferences.current.allowManualOverridePerCall) {
             isManuallyOverriddenForCall = true
         }
@@ -272,10 +299,11 @@ class KlarInCallService : InCallService() {
     }
 
     // -------------------------------------------------------------------------
-    // Silent Automatic Phone-Audio Enforcement Engine
+    // Automatic Phone-Audio Enforcement Engine (Extended for Hearing Aids)
     // -------------------------------------------------------------------------
 
     private fun handleCallUpdated(state: Int) {
+        DiagLog.log(this, "callStateChanged(state=$state)")
         publishStateAndNotification()
         when (state) {
             Call.STATE_DIALING,
@@ -291,7 +319,8 @@ class KlarInCallService : InCallService() {
 
     private fun scheduleAudioEnforcementBurst(reason: String) {
         cancelScheduledEnforcements()
-        val delaysMs = longArrayOf(0L, 350L, 1000L, 2000L)
+        // Extended burst catches delayed ASHA / LE-Audio hearing-aid takeovers up to 5 seconds
+        val delaysMs = longArrayOf(0L, 300L, 800L, 1500L, 3000L, 5000L)
         for (delay in delaysMs) {
             val runnable = Runnable {
                 if (trackedCalls.isNotEmpty() && !hasOnlyRingingCalls()) {
@@ -362,7 +391,8 @@ class KlarInCallService : InCallService() {
         }
 
         val now = SystemClock.elapsedRealtime()
-        if (!isEnforcingInFlight || (now - enforcingStartedAtMs) > 800L) {
+        if (!isEnforcingInFlight || (now - enforcingStartedAtMs) > 700L) {
+            DiagLog.log(this, "Enforce($trigger): ${current?.endpointType} -> ${targetEndpoint.endpointType}")
             requestEndpointApi34(targetEndpoint, isAutomaticEnforcement = true)
         }
     }
@@ -380,17 +410,20 @@ class KlarInCallService : InCallService() {
                 object : OutcomeReceiver<Void, CallEndpointException> {
                     override fun onResult(result: Void?) {
                         isEnforcingInFlight = false
+                        DiagLog.log(this@KlarInCallService, "EndpointChange OK -> type=${endpoint.endpointType}")
                         publishStateAndNotification()
                     }
 
                     override fun onError(error: CallEndpointException) {
                         isEnforcingInFlight = false
+                        DiagLog.log(this@KlarInCallService, "EndpointChange ERROR: ${error.code} ${error.message}")
                         Log.w(TAG, "requestCallEndpointChange failed: ${error.message}")
                     }
                 }
             )
         } catch (e: Exception) {
             isEnforcingInFlight = false
+            DiagLog.log(this, "EndpointChange EXCEPTION: ${e.message}")
             Log.w(TAG, "requestCallEndpointChange threw exception", e)
         }
     }
@@ -417,7 +450,7 @@ class KlarInCallService : InCallService() {
     }
 
     // -------------------------------------------------------------------------
-    // Caller Lookup, State Publishing & Notifications
+    // Caller Lookup, State Publishing & Notifications (NO startForeground!)
     // -------------------------------------------------------------------------
 
     private fun resolveCallerInfoAsync(call: Call) {
@@ -487,32 +520,24 @@ class KlarInCallService : InCallService() {
         if (primary != null) {
             postCallNotification(primary, activeEndpoint?.displayName)
         } else {
-            clearForegroundAndNotification()
+            clearCallNotification()
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun postCallNotification(call: CallItemUi, audioLabel: String?) {
-        val callStyleNotification = CallNotificationManager.buildCallNotification(
-            context = this,
-            call = call,
-            audioLabel = audioLabel,
-            useCallStyle = true
-        )
+        // Bound InCallService already runs with system foreground priority; use NotificationManager directly.
         try {
-            val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-            } else {
-                0
-            }
-            ServiceCompat.startForeground(
-                this,
-                CallNotificationManager.CALL_NOTIFICATION_ID,
-                callStyleNotification,
-                serviceType
+            val notification = CallNotificationManager.buildCallNotification(
+                context = this,
+                call = call,
+                audioLabel = audioLabel,
+                useCallStyle = true
             )
+            NotificationManagerCompat.from(this)
+                .notify(CallNotificationManager.CALL_NOTIFICATION_ID, notification)
         } catch (e: Exception) {
-            Log.w(TAG, "startForeground failed, using notification fallback", e)
+            DiagLog.log(this, "CallStyle-Notify Fallback: ${e.javaClass.simpleName}")
             try {
                 val fallback = CallNotificationManager.buildCallNotification(
                     context = this,
@@ -523,18 +548,13 @@ class KlarInCallService : InCallService() {
                 NotificationManagerCompat.from(this)
                     .notify(CallNotificationManager.CALL_NOTIFICATION_ID, fallback)
             } catch (_: Exception) {
-                // Ignore if notification permission denied
+                // Ignore if POST_NOTIFICATIONS denied
             }
         }
     }
 
-    private fun clearForegroundAndNotification() {
-        try {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) {
-            // Ignore
-        }
-        CallNotificationManager.cancel(this)
+    private fun clearCallNotification() {
+        runCatching { CallNotificationManager.cancel(this) }
     }
 
     private fun launchInCallUi() {
@@ -545,7 +565,9 @@ class KlarInCallService : InCallService() {
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
             }
             startActivity(intent)
+            DiagLog.log(this, "launchInCallUi() -> startActivity OK")
         } catch (e: Exception) {
+            DiagLog.log(this, "launchInCallUi() blockiert: ${e.javaClass.simpleName}: ${e.message}")
             Log.w(TAG, "Direct InCallActivity launch blocked; fullScreenIntent handles lockscreen", e)
         }
     }
