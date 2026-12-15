@@ -1,5 +1,9 @@
 package de.klaranruf.dialer.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,10 +21,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,15 +38,21 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.klaranruf.dialer.audio.AudioEnforcementMode
 import de.klaranruf.dialer.audio.AudioSettings
 import de.klaranruf.dialer.audio.IncomingCallGesture
+import de.klaranruf.dialer.telecom.DiagLog
+import de.klaranruf.dialer.telecom.SystemDiagSnapshot
 import de.klaranruf.dialer.ui.components.groupedCardShape
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,6 +61,8 @@ fun SettingsScreen(
     settings: AudioSettings,
     isDefaultDialer: Boolean,
     missingPermissionsCount: Int,
+    diagSnapshot: SystemDiagSnapshot,
+    diagEntries: List<String>,
     onBack: () -> Unit,
     onRequestDefaultDialer: () -> Unit,
     onRequestPermissions: () -> Unit,
@@ -56,8 +72,12 @@ fun SettingsScreen(
     onToggleAllowManualOverride: (Boolean) -> Unit,
     onToggleOverrideWired: (Boolean) -> Unit,
     onToggleShowContactsTab: (Boolean) -> Unit,
-    onToggleDialpadTones: (Boolean) -> Unit
+    onToggleDialpadTones: (Boolean) -> Unit,
+    onRefreshDiag: () -> Unit,
+    onClearDiag: () -> Unit
 ) {
+    val context = LocalContext.current
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -118,9 +138,9 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (isDefaultDialer) {
-                            "Alle regulären Mobilfunk-Anrufe laufen über diese App; Audio-Erzwingung ist im Hintergrund aktiv."
+                            "Alle regulären Mobilfunk-Anrufe laufen über Telefon (KlarAnruf); Audio-Erzwingung ist aktiv."
                         } else {
-                            "Bitte einmalig als Standard-Telefon-App festlegen, damit Audio automatisch aufs Telefon umgeleitet wird."
+                            "Bitte einmalig „Telefon (KlarAnruf)“ als Standard-Telefon-App auswählen."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -142,7 +162,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Section 2: Audio Enforcement (Our core addition!)
+            // Section 2: Audio Enforcement
             SettingsSectionLabel("Audioausgabe bei Anrufen (Bluetooth-Schutz)")
             AudioEnforcementMode.entries.forEachIndexed { idx, mode ->
                 Surface(
@@ -181,7 +201,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
             SettingsSwitchCard(
                 title = "Bluetooth-Neuverbindung abfangen",
-                subtitle = "Schaltet zurück aufs Telefon, falls sich Bluetooth während des Gesprächs verbindet.",
+                subtitle = "Schaltet zurück aufs Telefon, falls sich Bluetooth oder Hörgerät während des Gesprächs verbindet.",
                 checked = settings.enforceOnBluetoothReconnect,
                 onCheckedChange = onToggleBluetoothReconnect,
                 shape = groupedCardShape(0, 3)
@@ -253,6 +273,69 @@ fun SettingsScreen(
                 onCheckedChange = onToggleDialpadTones,
                 shape = groupedCardShape(1, 2)
             )
+
+            // Section 5: Built-in Live Telecom Diagnostics
+            SettingsSectionLabel("Diagnose (Telecom & Audio-Routing)")
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "ROLE_DIALER aktiv: ${if (diagSnapshot.roleDialerHeld) "JA" else "NEIN"}\n" +
+                            "Telecom Standard-App: ${diagSnapshot.telecomDefaultDialer}\n" +
+                            "UI-Modus: ${diagSnapshot.uiModeType}\n" +
+                            "Gerät: ${diagSnapshot.deviceModel} (API ${diagSnapshot.androidSdk})",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 18.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = if (diagEntries.isEmpty()) {
+                            "(Noch keine Anruf-Ereignisse – starte einen kurzen Testanruf und komm hierher zurück.)"
+                        } else {
+                            diagEntries.takeLast(14).joinToString("\n")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(onClick = onRefreshDiag) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Aktualisieren")
+                        }
+                        TextButton(onClick = onClearDiag) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Leeren")
+                        }
+                        TextButton(
+                            onClick = {
+                                val report = DiagLog.formatFullReport(context)
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("KlarAnruf Diagnose", report))
+                                Toast.makeText(context, "Diagnose in Zwischenablage kopiert", Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Kopieren")
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
             Text(

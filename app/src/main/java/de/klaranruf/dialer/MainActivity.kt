@@ -2,6 +2,7 @@ package de.klaranruf.dialer
 
 import android.Manifest
 import android.app.role.RoleManager
+import android.telecom.TelecomManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -63,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.klaranruf.dialer.audio.AudioPreferences
 import de.klaranruf.dialer.data.PhoneRepository
 import de.klaranruf.dialer.telecom.CallManager
+import de.klaranruf.dialer.telecom.DiagLog
 import de.klaranruf.dialer.ui.components.ActiveCallReturnBanner
 import de.klaranruf.dialer.ui.components.GoogleTopSearchBar
 import de.klaranruf.dialer.ui.components.SetupRequiredBanner
@@ -145,6 +147,7 @@ private fun PixelPhoneRoot(
     var activeSection by remember { mutableStateOf(initialSection) }
     var isDefaultDialer by remember { mutableStateOf(checkIsDefaultDialer(context)) }
     var permissionRevision by remember { mutableIntStateOf(0) }
+    var diagSnapshot by remember { mutableStateOf(DiagLog.captureSnapshot(context)) }
     var showClearLogDialog by remember { mutableStateOf(false) }
 
     val requiredPermissions = remember {
@@ -195,6 +198,7 @@ private fun PixelPhoneRoot(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isDefaultDialer = checkIsDefaultDialer(context)
+                diagSnapshot = DiagLog.captureSnapshot(context)
                 permissionRevision++
                 viewModel.refreshAll()
             }
@@ -208,6 +212,7 @@ private fun PixelPhoneRoot(
     }
 
     val audioSettings by AudioPreferences.settings.collectAsStateWithLifecycle()
+    val diagEntries by DiagLog.entries.collectAsStateWithLifecycle()
     val callUiState by CallManager.uiState.collectAsStateWithLifecycle()
     val dialNumber by viewModel.dialNumber.collectAsStateWithLifecycle()
     val dialpadMatches by viewModel.dialpadMatches.collectAsStateWithLifecycle()
@@ -234,6 +239,8 @@ private fun PixelPhoneRoot(
             settings = audioSettings,
             isDefaultDialer = isDefaultDialer,
             missingPermissionsCount = missingPermissionsCount,
+            diagSnapshot = diagSnapshot,
+            diagEntries = diagEntries,
             onBack = { activeSection = ActiveSection.HOME },
             onRequestDefaultDialer = ::requestDefaultDialerRole,
             onRequestPermissions = ::requestMissingPermissions,
@@ -243,7 +250,12 @@ private fun PixelPhoneRoot(
             onToggleAllowManualOverride = AudioPreferences::setAllowManualOverridePerCall,
             onToggleOverrideWired = AudioPreferences::setOverrideWiredHeadset,
             onToggleShowContactsTab = AudioPreferences::setShowContactsBottomTab,
-            onToggleDialpadTones = AudioPreferences::setDialpadTonesEnabled
+            onToggleDialpadTones = AudioPreferences::setDialpadTonesEnabled,
+            onRefreshDiag = {
+                isDefaultDialer = checkIsDefaultDialer(context)
+                diagSnapshot = DiagLog.captureSnapshot(context)
+            },
+            onClearDiag = { DiagLog.clear() }
         )
         return
     }
@@ -479,5 +491,9 @@ private fun PixelPhoneRoot(
 
 private fun checkIsDefaultDialer(context: Context): Boolean {
     val roleManager = context.getSystemService(RoleManager::class.java)
-    return roleManager?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+    val roleHeld = roleManager?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+    val telecomPkg = runCatching {
+        context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+    }.getOrNull()
+    return roleHeld && (telecomPkg == null || telecomPkg == context.packageName)
 }
