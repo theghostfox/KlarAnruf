@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,10 +41,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.klaranruf.dialer.data.ContactEntry
@@ -92,6 +98,7 @@ fun DialpadScreen(
     onSelectContact: (ContactEntry) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val baseDensity = LocalDensity.current
     val toneGenerator = remember {
         runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 65) }.getOrNull()
     }
@@ -163,159 +170,192 @@ fun DialpadScreen(
             }
         }
 
-        // Iconic Pixel Material 3 Expressive Rounded Bottom Sheet Keypad
-        Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
+        // Pixel Material 3 Expressive Rounded Bottom Sheet Keypad
+        // Clamp fontScale on the keypad sheet so large system font sizes never break button alignment
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = baseDensity.density,
+                fontScale = baseDensity.fontScale.coerceIn(0.95f, 1.05f)
+            )
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                // Typed Number Display + Backspace
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(modifier = Modifier.width(48.dp))
-                    Text(
-                        text = number,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
-                        fontSize = if (number.length > 14) 24.sp else 32.sp,
-                        fontWeight = FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Box(
+                    // Typed Number Display + Backspace
+                    Row(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .combinedClickable(
-                                enabled = number.isNotEmpty(),
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onBackspace()
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onClear()
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (number.isNotEmpty()) {
-                            Icon(
-                                imageVector = Icons.Rounded.Backspace,
-                                contentDescription = "Löschen",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Spacer(modifier = Modifier.width(48.dp))
+                        val numberFontSize = when {
+                            number.length > 16 -> 22.sp
+                            number.length > 12 -> 26.sp
+                            else -> 32.sp
+                        }
+                        Text(
+                            text = number,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center,
+                            fontSize = numberFontSize,
+                            lineHeight = numberFontSize * 1.15f,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    enabled = number.isNotEmpty(),
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onBackspace()
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onClear()
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (number.isNotEmpty()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Backspace,
+                                    contentDescription = "Löschen",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
-                }
 
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
 
-                // 3x4 Pixel Pill Keypad Grid
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    DialRows.forEach { rowKeys ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            rowKeys.forEach { key ->
-                                Surface(
-                                    shape = RoundedCornerShape(32.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(62.dp)
-                                        .clip(RoundedCornerShape(32.dp))
-                                        .combinedClickable(
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                if (tonesEnabled) {
-                                                    runCatching { toneGenerator?.startTone(key.tone, 90) }
+                    // 3x4 Pixel Pill Keypad Grid (clean spacing & crisp centering at any display/font scale)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        DialRows.forEach { rowKeys ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowKeys.forEach { key ->
+                                    Surface(
+                                        shape = RoundedCornerShape(32.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(64.dp)
+                                            .clip(RoundedCornerShape(32.dp))
+                                            .combinedClickable(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    if (tonesEnabled) {
+                                                        runCatching { toneGenerator?.startTone(key.tone, 90) }
+                                                    }
+                                                    onDigit(key.digit)
+                                                },
+                                                onLongClick = {
+                                                    if (key.longPressValue != null) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        onDigit(key.longPressValue)
+                                                    }
                                                 }
-                                                onDigit(key.digit)
-                                            },
-                                            onLongClick = {
-                                                if (key.longPressValue != null) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    onDigit(key.longPressValue)
-                                                }
-                                            }
-                                        )
-                                ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Text(
-                                            text = key.digit,
-                                            fontSize = 27.sp,
-                                            fontWeight = FontWeight.Normal,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        if (key.letters.isNotEmpty()) {
-                                            Text(
-                                                text = key.letters,
-                                                fontSize = 10.sp,
-                                                letterSpacing = 1.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(vertical = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(
+                                                text = key.digit,
+                                                style = TextStyle(
+                                                    fontSize = 28.sp,
+                                                    lineHeight = 30.sp,
+                                                    fontWeight = FontWeight.Normal,
+                                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (key.letters.isNotEmpty()) {
+                                                Spacer(modifier = Modifier.height(1.dp))
+                                                Text(
+                                                    text = key.letters,
+                                                    style = TextStyle(
+                                                        fontSize = 11.sp,
+                                                        lineHeight = 13.sp,
+                                                        letterSpacing = 1.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                                    ),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Prominent Google Phone Pill Call Button
+                    Button(
+                        onClick = { if (number.isNotBlank()) onCall(number) },
+                        enabled = number.isNotBlank(),
+                        shape = RoundedCornerShape(30.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF146C2E),
+                            contentColor = Color.White,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 14.dp),
+                        modifier = Modifier.heightIn(min = 58.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = "Anrufen",
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Anrufen",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Prominent Google Phone Pill Call Button
-                Button(
-                    onClick = { if (number.isNotBlank()) onCall(number) },
-                    enabled = number.isNotBlank(),
-                    shape = RoundedCornerShape(30.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF146C2E),
-                        contentColor = Color.White,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    ),
-                    contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
-                    modifier = Modifier.height(58.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Call,
-                        contentDescription = "Anrufen",
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Anrufen",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }

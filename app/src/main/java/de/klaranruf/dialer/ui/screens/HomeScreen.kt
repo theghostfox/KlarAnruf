@@ -2,8 +2,6 @@ package de.klaranruf.dialer.ui.screens
 
 import android.provider.CallLog
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
@@ -31,7 +26,6 @@ import androidx.compose.material.icons.rounded.CallMissed
 import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dialpad
-import androidx.compose.material.icons.rounded.People
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -49,8 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,7 +64,6 @@ private data class CallLogSection(
 
 @Composable
 fun HomeScreen(
-    favorites: List<ContactEntry>,
     callLogs: List<CallLogEntry>,
     searchContacts: List<ContactEntry>,
     searchQuery: String,
@@ -82,12 +73,11 @@ fun HomeScreen(
     onRequestPermissions: () -> Unit,
     onCall: (String) -> Unit,
     onOpenInDialpad: (String) -> Unit,
-    onDeleteEntry: (Long) -> Unit,
-    onOpenContacts: () -> Unit
+    onDeleteEntry: (Long) -> Unit
 ) {
     var expandedEntryId by remember { mutableStateOf<Long?>(null) }
 
-    // When user types in the top Google search bar, show matching contacts first
+    // When user types in the top search bar, show matching contacts and logs
     if (searchQuery.isNotBlank()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -199,79 +189,7 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 20.dp)
     ) {
-        // 1. Favorites horizontal carousel (exact Pixel M3 Expressive Home top section)
-        if (favorites.isNotEmpty()) {
-            item(key = "favorites_carousel") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(favorites, key = { "fav_${it.id}_${it.normalizedNumber}" }) { fav ->
-                        Column(
-                            modifier = Modifier
-                                .width(72.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onCall(fav.number) }
-                                .padding(vertical = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            ContactAvatar(
-                                name = fav.name,
-                                photoUri = fav.photoUri,
-                                size = 60.dp
-                            )
-                            Spacer(modifier = Modifier.height(7.dp))
-                            Text(
-                                text = fav.name.substringBefore(" "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Quick access to Contacts at end of Favorites carousel (just like Google Phone M3E)
-                    item(key = "fav_all_contacts") {
-                        Column(
-                            modifier = Modifier
-                                .width(72.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable(onClick = onOpenContacts)
-                                .padding(vertical = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(60.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.People,
-                                    contentDescription = "Kontakte",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(7.dp))
-                            Text(
-                                text = "Kontakte",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Material 3 Expressive filled filter chips (Alle, Verpasst, Kontakte)
+        // Material 3 Expressive filled filter chips (Alle, Verpasst, Kontakte)
         item(key = "filter_chips") {
             Row(
                 modifier = Modifier
@@ -353,14 +271,14 @@ fun HomeScreen(
             return@LazyColumn
         }
 
-        // 3. Date-grouped Material 3 Expressive Call Log Cards (Heute / Gestern / Älter)
+        // Date-grouped Material 3 Expressive Call Log Cards (Heute / Gestern / Älter)
         sections.forEach { section ->
             item(key = "hdr_${section.title}") {
                 Text(
                     text = section.title,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp)
                 )
             }
 
