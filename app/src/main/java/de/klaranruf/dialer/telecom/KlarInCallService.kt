@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.OutcomeReceiver
+import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
@@ -22,6 +23,7 @@ import de.klaranruf.dialer.audio.AudioEndpointKind
 import de.klaranruf.dialer.audio.AudioEndpointOption
 import de.klaranruf.dialer.audio.AudioEnforcementMode
 import de.klaranruf.dialer.audio.AudioPreferences
+import de.klaranruf.dialer.data.CallerInfo
 import de.klaranruf.dialer.data.PhoneRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +40,7 @@ class KlarInCallService : InCallService() {
 
     private val trackedCalls = mutableListOf<Call>()
     private val callIds = IdentityHashMap<Call, String>()
-    private val resolvedNames = IdentityHashMap<Call, String>()
+    private val resolvedCallerInfo = IdentityHashMap<Call, CallerInfo>()
     private val callCallbacks = IdentityHashMap<Call, Call.Callback>()
     private val idCounter = AtomicInteger(1)
 
@@ -46,16 +48,14 @@ class KlarInCallService : InCallService() {
     private var currentCallEndpointApi34: CallEndpoint? = null
     private var availableCallEndpointsApi34: List<CallEndpoint> = emptyList()
 
-    // API 29-33 legacy CallAudioState fallback
+    // API 30-33 legacy CallAudioState fallback
     @Suppress("DEPRECATION")
     private var legacyAudioState: CallAudioState? = null
 
     private var isMutedState: Boolean = false
     private var isManuallyOverriddenForCall: Boolean = false
-    private var oneShotSpeakerForCurrentCall: Boolean = false
     private var isEnforcingInFlight: Boolean = false
     private var enforcingStartedAtMs: Long = 0L
-    private var lastStatusNote: String = ""
 
     private val pendingEnforcementRunnables = mutableListOf<Runnable>()
 
@@ -74,7 +74,7 @@ class KlarInCallService : InCallService() {
         }
         trackedCalls.clear()
         callIds.clear()
-        resolvedNames.clear()
+        resolvedCallerInfo.clear()
         callCallbacks.clear()
         CallManager.detachService(this)
         serviceScope.cancel()
@@ -85,10 +85,7 @@ class KlarInCallService : InCallService() {
         super.onCallAdded(call)
 
         if (trackedCalls.isEmpty()) {
-            // New call session begins: reset per-call manual overrides
             isManuallyOverriddenForCall = false
-            oneShotSpeakerForCurrentCall = false
-            lastStatusNote = ""
         }
 
         val callId = "call_${idCounter.getAndIncrement()}"
@@ -97,24 +94,23 @@ class KlarInCallService : InCallService() {
 
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
-                handleCallUpdated(call, state)
+                handleCallUpdated(state)
             }
 
             override fun onDetailsChanged(call: Call, details: Call.Details) {
-                resolveCallerNameAsync(call)
+                resolveCallerInfoAsync(call)
                 publishStateAndNotification()
             }
         }
         callCallbacks[call] = callback
         call.registerCallback(callback)
 
-        resolveCallerNameAsync(call)
+        resolveCallerInfoAsync(call)
         publishStateAndNotification()
         launchInCallUi()
 
         val initialState = call.compatState()
         if (!initialState.isRingingState()) {
-            // Outgoing call: immediately enforce audio routing + delayed follow-ups
             scheduleAudioEnforcementBurst("call_added_outgoing")
         }
     }
@@ -124,14 +120,12 @@ class KlarInCallService : InCallService() {
         callCallbacks.remove(call)?.let { call.unregisterCallback(it) }
         trackedCalls.remove(call)
         callIds.remove(call)
-        resolvedNames.remove(call)
+        resolvedCallerInfo.remove(call)
 
         if (trackedCalls.isEmpty()) {
             cancelScheduledEnforcements()
             isManuallyOverriddenForCall = false
-            oneShotSpeakerForCurrentCall = false
             isMutedState = false
-            lastStatusNote = ""
             clearForegroundAndNotification()
         }
         publishStateAndNotification()
@@ -186,15 +180,11 @@ class KlarInCallService : InCallService() {
     }
 
     // -------------------------------------------------------------------------
-    // Public Call Control Operations (called via CallManager)
+    // Public Call Control Operations
     // -------------------------------------------------------------------------
 
-    fun answerIncomingCall(forceSpeaker: Boolean) {
+    fun answerIncomingCall() {
         val ringing = trackedCalls.firstOrNull { it.compatState().isRingingState() } ?: return
-        if (forceSpeaker) {
-            oneShotSpeakerForCurrentCall = true
-            isManuallyOverriddenForCall = false
-        }
         ringing.answer(VideoProfile.STATE_AUDIO_ONLY)
         scheduleAudioEnforcementBurst("answered_call")
         launchInCallUi()
@@ -252,8 +242,6 @@ class KlarInCallService : InCallService() {
     fun selectAudioEndpointManually(option: AudioEndpointOption) {
         if (AudioPreferences.current.allowManualOverridePerCall) {
             isManuallyOverriddenForCall = true
-            oneShotSpeakerForCurrentCall = false
-            lastStatusNote = "Manuell gewählt: ${option.displayName}"
         }
         cancelScheduledEnforcements()
 
@@ -275,16 +263,6 @@ class KlarInCallService : InCallService() {
         publishStateAndNotification()
     }
 
-    fun reEnforcePhoneAudioNow(targetMode: AudioEnforcementMode? = null) {
-        if (targetMode != null) {
-            AudioPreferences.setMode(targetMode)
-        }
-        isManuallyOverriddenForCall = false
-        oneShotSpeakerForCurrentCall = false
-        scheduleAudioEnforcementBurst("manual_reenforce")
-        publishStateAndNotification()
-    }
-
     fun playDtmfTone(digit: Char) {
         selectPrimaryCall()?.playDtmfTone(digit)
     }
@@ -294,10 +272,10 @@ class KlarInCallService : InCallService() {
     }
 
     // -------------------------------------------------------------------------
-    // Automatic Audio Enforcement Engine
+    // Silent Automatic Phone-Audio Enforcement Engine
     // -------------------------------------------------------------------------
 
-    private fun handleCallUpdated(call: Call, state: Int) {
+    private fun handleCallUpdated(state: Int) {
         publishStateAndNotification()
         when (state) {
             Call.STATE_DIALING,
@@ -313,7 +291,6 @@ class KlarInCallService : InCallService() {
 
     private fun scheduleAudioEnforcementBurst(reason: String) {
         cancelScheduledEnforcements()
-        // Immediate check + delayed checks to defeat post-connect Bluetooth HFP auto-routing
         val delaysMs = longArrayOf(0L, 350L, 1000L, 2000L)
         for (delay in delaysMs) {
             val runnable = Runnable {
@@ -341,7 +318,6 @@ class KlarInCallService : InCallService() {
     }
 
     private fun desiredPhoneEndpointKind(): AudioEndpointKind? {
-        if (oneShotSpeakerForCurrentCall) return AudioEndpointKind.SPEAKER
         return when (AudioPreferences.current.mode) {
             AudioEnforcementMode.SYSTEM_DEFAULT -> null
             AudioEnforcementMode.FORCE_EARPIECE -> AudioEndpointKind.EARPIECE
@@ -360,10 +336,8 @@ class KlarInCallService : InCallService() {
 
         if (current != null &&
             current.endpointType == CallEndpoint.TYPE_WIRED_HEADSET &&
-            !settings.overrideWiredHeadset &&
-            !oneShotSpeakerForCurrentCall
+            !settings.overrideWiredHeadset
         ) {
-            lastStatusNote = "Kabel-Headset beibehalten"
             return
         }
 
@@ -373,16 +347,8 @@ class KlarInCallService : InCallService() {
             else -> return
         }
 
-        if (current?.endpointType == desiredType) {
-            lastStatusNote = if (desiredKind == AudioEndpointKind.SPEAKER) {
-                "Erzwungen: Telefonlautsprecher aktiv"
-            } else {
-                "Erzwungen: Ohrmuschel aktiv"
-            }
-            return
-        }
+        if (current?.endpointType == desiredType) return
 
-        // Find requested phone endpoint; fallback to speaker if device lacks earpiece
         val targetEndpoint = available.firstOrNull { it.endpointType == desiredType }
             ?: if (desiredType == CallEndpoint.TYPE_EARPIECE) {
                 available.firstOrNull { it.endpointType == CallEndpoint.TYPE_SPEAKER }
@@ -395,7 +361,7 @@ class KlarInCallService : InCallService() {
             return
         }
 
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
         if (!isEnforcingInFlight || (now - enforcingStartedAtMs) > 800L) {
             requestEndpointApi34(targetEndpoint, isAutomaticEnforcement = true)
         }
@@ -405,7 +371,7 @@ class KlarInCallService : InCallService() {
     private fun requestEndpointApi34(endpoint: CallEndpoint, isAutomaticEnforcement: Boolean) {
         if (isAutomaticEnforcement) {
             isEnforcingInFlight = true
-            enforcingStartedAtMs = android.os.SystemClock.elapsedRealtime()
+            enforcingStartedAtMs = SystemClock.elapsedRealtime()
         }
         try {
             requestCallEndpointChange(
@@ -414,13 +380,6 @@ class KlarInCallService : InCallService() {
                 object : OutcomeReceiver<Void, CallEndpointException> {
                     override fun onResult(result: Void?) {
                         isEnforcingInFlight = false
-                        if (isAutomaticEnforcement) {
-                            lastStatusNote = when (endpoint.endpointType) {
-                                CallEndpoint.TYPE_SPEAKER -> "Erzwungen: Telefonlautsprecher aktiv"
-                                CallEndpoint.TYPE_EARPIECE -> "Erzwungen: Ohrmuschel aktiv"
-                                else -> "Audio umgeschaltet: ${endpoint.endpointName}"
-                            }
-                        }
                         publishStateAndNotification()
                     }
 
@@ -442,11 +401,7 @@ class KlarInCallService : InCallService() {
         if (isManuallyOverriddenForCall && settings.allowManualOverridePerCall) return
 
         val desiredKind = desiredPhoneEndpointKind() ?: return
-        if (audioState.route == CallAudioState.ROUTE_WIRED_HEADSET &&
-            !settings.overrideWiredHeadset &&
-            !oneShotSpeakerForCurrentCall
-        ) {
-            lastStatusNote = "Kabel-Headset beibehalten"
+        if (audioState.route == CallAudioState.ROUTE_WIRED_HEADSET && !settings.overrideWiredHeadset) {
             return
         }
 
@@ -458,30 +413,25 @@ class KlarInCallService : InCallService() {
 
         if (audioState.route != targetRoute && (audioState.supportedRouteMask and targetRoute) != 0) {
             setAudioRoute(targetRoute)
-            lastStatusNote = if (targetRoute == CallAudioState.ROUTE_SPEAKER) {
-                "Erzwungen: Telefonlautsprecher aktiv"
-            } else {
-                "Erzwungen: Ohrmuschel aktiv"
-            }
         }
     }
 
     // -------------------------------------------------------------------------
-    // State Mapping, Caller Lookup & Notifications
+    // Caller Lookup, State Publishing & Notifications
     // -------------------------------------------------------------------------
 
-    private fun resolveCallerNameAsync(call: Call) {
+    private fun resolveCallerInfoAsync(call: Call) {
         val number = call.details?.handle?.schemeSpecificPart
         val telecomDisplayName = call.details?.callerDisplayName?.takeIf { it.isNotBlank() }
-        if (telecomDisplayName != null && resolvedNames[call] == null) {
-            resolvedNames[call] = telecomDisplayName
+        if (telecomDisplayName != null && resolvedCallerInfo[call] == null) {
+            resolvedCallerInfo[call] = CallerInfo(displayName = telecomDisplayName, photoUri = null)
         }
         if (number.isNullOrBlank()) return
 
         serviceScope.launch {
-            val contactName = PhoneRepository.lookupContactName(this@KlarInCallService, number)
-            if (!contactName.isNullOrBlank()) {
-                resolvedNames[call] = contactName
+            val info = PhoneRepository.lookupCallerInfo(this@KlarInCallService, number)
+            if (info != null) {
+                resolvedCallerInfo[call] = info
                 publishStateAndNotification()
             }
         }
@@ -491,7 +441,8 @@ class KlarInCallService : InCallService() {
         val items = trackedCalls.map { call ->
             val state = call.compatState()
             val number = call.details?.handle?.schemeSpecificPart.orEmpty()
-            val name = resolvedNames[call]
+            val resolved = resolvedCallerInfo[call]
+            val name = resolved?.displayName?.takeIf { it.isNotBlank() }
                 ?: call.details?.callerDisplayName?.takeIf { it.isNotBlank() }
                 ?: number.ifBlank { "Unbekannte Nummer" }
             val capabilities = call.details?.callCapabilities ?: 0
@@ -502,6 +453,7 @@ class KlarInCallService : InCallService() {
                 id = callIds[call].orEmpty(),
                 number = number,
                 displayName = name,
+                photoUri = resolved?.photoUri,
                 state = state,
                 stateLabel = state.toGermanCallStateLabel(),
                 connectTimeMillis = call.details?.connectTimeMillis ?: 0L,
@@ -519,16 +471,6 @@ class KlarInCallService : InCallService() {
 
         val endpoints = buildEndpointOptions()
         val activeEndpoint = endpoints.firstOrNull { it.isSelected }
-        val mode = AudioPreferences.current.mode
-
-        val statusText = when {
-            lastStatusNote.isNotBlank() -> lastStatusNote
-            isManuallyOverriddenForCall -> "Manuell gewählt: ${activeEndpoint?.displayName ?: "Audio"}"
-            mode == AudioEnforcementMode.SYSTEM_DEFAULT -> "Systemstandard aktiv"
-            mode == AudioEnforcementMode.FORCE_EARPIECE -> "Ohrmuschel wird automatisch erzwungen"
-            mode == AudioEnforcementMode.FORCE_SPEAKER -> "Telefonlautsprecher wird automatisch erzwungen"
-            else -> ""
-        }
 
         val uiState = InCallUiState(
             calls = items,
@@ -537,9 +479,8 @@ class KlarInCallService : InCallService() {
             isMuted = isMutedState,
             activeEndpoint = activeEndpoint,
             availableEndpoints = endpoints,
-            enforcementMode = mode,
-            isManuallyOverridden = isManuallyOverriddenForCall,
-            enforcementStatusText = statusText
+            enforcementMode = AudioPreferences.current.mode,
+            isManuallyOverridden = isManuallyOverriddenForCall
         )
         CallManager.updateState(uiState)
 
@@ -571,7 +512,7 @@ class KlarInCallService : InCallService() {
                 serviceType
             )
         } catch (e: Exception) {
-            Log.w(TAG, "startForeground failed, using standard notification fallback", e)
+            Log.w(TAG, "startForeground failed, using notification fallback", e)
             try {
                 val fallback = CallNotificationManager.buildCallNotification(
                     context = this,
@@ -591,7 +532,7 @@ class KlarInCallService : InCallService() {
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {
-            // Ignore if service was not in foreground
+            // Ignore
         }
         CallNotificationManager.cancel(this)
     }
@@ -617,11 +558,11 @@ class KlarInCallService : InCallService() {
                 return list.map { ep ->
                     val kind = mapEndpointKind(ep.endpointType)
                     val friendlyName = when (kind) {
-                        AudioEndpointKind.EARPIECE -> "Ohrmuschel (Telefon)"
-                        AudioEndpointKind.SPEAKER -> "Lautsprecher (Telefon)"
-                        AudioEndpointKind.WIRED_HEADSET -> "Kabel-Headset"
+                        AudioEndpointKind.EARPIECE -> "Telefon"
+                        AudioEndpointKind.SPEAKER -> "Lautsprecher"
+                        AudioEndpointKind.WIRED_HEADSET -> "Headset"
                         AudioEndpointKind.BLUETOOTH -> ep.endpointName.toString().ifBlank { "Bluetooth" }
-                        else -> ep.endpointName.toString().ifBlank { "Audiogerät" }
+                        else -> ep.endpointName.toString().ifBlank { "Audio" }
                     }
                     AudioEndpointOption(
                         id = ep.identifier.toString(),
@@ -633,11 +574,10 @@ class KlarInCallService : InCallService() {
             }
         }
 
-        // Legacy fallback (API 29-33 or before API 34 endpoints list arrives)
         @Suppress("DEPRECATION")
         val state = legacyAudioState ?: return listOf(
-            AudioEndpointOption("earpiece", "Ohrmuschel (Telefon)", AudioEndpointKind.EARPIECE, true, CallAudioState.ROUTE_EARPIECE),
-            AudioEndpointOption("speaker", "Lautsprecher (Telefon)", AudioEndpointKind.SPEAKER, false, CallAudioState.ROUTE_SPEAKER)
+            AudioEndpointOption("earpiece", "Telefon", AudioEndpointKind.EARPIECE, true, CallAudioState.ROUTE_EARPIECE),
+            AudioEndpointOption("speaker", "Lautsprecher", AudioEndpointKind.SPEAKER, false, CallAudioState.ROUTE_SPEAKER)
         )
 
         @Suppress("DEPRECATION")
@@ -652,7 +592,7 @@ class KlarInCallService : InCallService() {
             options.add(
                 AudioEndpointOption(
                     id = "legacy_earpiece",
-                    displayName = "Ohrmuschel (Telefon)",
+                    displayName = "Telefon",
                     kind = AudioEndpointKind.EARPIECE,
                     isSelected = activeRoute == CallAudioState.ROUTE_EARPIECE,
                     legacyRouteMask = CallAudioState.ROUTE_EARPIECE
@@ -664,7 +604,7 @@ class KlarInCallService : InCallService() {
             options.add(
                 AudioEndpointOption(
                     id = "legacy_speaker",
-                    displayName = "Lautsprecher (Telefon)",
+                    displayName = "Lautsprecher",
                     kind = AudioEndpointKind.SPEAKER,
                     isSelected = activeRoute == CallAudioState.ROUTE_SPEAKER,
                     legacyRouteMask = CallAudioState.ROUTE_SPEAKER
@@ -676,7 +616,7 @@ class KlarInCallService : InCallService() {
             options.add(
                 AudioEndpointOption(
                     id = "legacy_wired",
-                    displayName = "Kabel-Headset",
+                    displayName = "Headset",
                     kind = AudioEndpointKind.WIRED_HEADSET,
                     isSelected = activeRoute == CallAudioState.ROUTE_WIRED_HEADSET,
                     legacyRouteMask = CallAudioState.ROUTE_WIRED_HEADSET
@@ -685,11 +625,10 @@ class KlarInCallService : InCallService() {
         }
         @Suppress("DEPRECATION")
         if ((mask and CallAudioState.ROUTE_BLUETOOTH) != 0) {
-            val btName = "Bluetooth"
             options.add(
                 AudioEndpointOption(
                     id = "legacy_bt",
-                    displayName = btName,
+                    displayName = "Bluetooth",
                     kind = AudioEndpointKind.BLUETOOTH,
                     isSelected = activeRoute == CallAudioState.ROUTE_BLUETOOTH,
                     legacyRouteMask = CallAudioState.ROUTE_BLUETOOTH

@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import de.klaranruf.dialer.audio.AudioEndpointKind
+import de.klaranruf.dialer.audio.AudioPreferences
 import de.klaranruf.dialer.telecom.CallManager
 import de.klaranruf.dialer.ui.screens.InCallScreen
 import de.klaranruf.dialer.ui.theme.KlarAnrufTheme
@@ -29,12 +30,14 @@ class InCallActivity : ComponentActivity() {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
+        AudioPreferences.init(this)
 
         initProximityWakeLock()
 
         setContent {
             KlarAnrufTheme(darkTheme = true) {
                 val uiState by CallManager.uiState.collectAsStateWithLifecycle()
+                val audioSettings by AudioPreferences.settings.collectAsStateWithLifecycle()
 
                 // Proximity sensor turns screen off near ear ONLY while using Earpiece
                 LaunchedEffect(uiState.hasActiveCalls, uiState.activeEndpoint?.kind, uiState.primaryCall?.isIncoming) {
@@ -56,14 +59,14 @@ class InCallActivity : ComponentActivity() {
 
                 InCallScreen(
                     uiState = uiState,
-                    onAnswer = { forceSpeaker -> CallManager.answerIncomingCall(forceSpeaker) },
+                    incomingGesture = audioSettings.incomingCallGesture,
+                    onAnswer = { CallManager.answerIncomingCall() },
                     onHangup = { CallManager.rejectOrHangup() },
                     onToggleMute = { CallManager.toggleMute() },
                     onToggleSpeaker = { CallManager.toggleSpeakerQuick() },
                     onToggleHold = { CallManager.toggleHold() },
                     onSwapCalls = { CallManager.swapCalls() },
                     onSelectEndpoint = { option -> CallManager.selectAudioEndpoint(option) },
-                    onReEnforcePhoneAudio = { CallManager.reEnforcePhoneAudioNow() },
                     onSendDtmf = { digit ->
                         lifecycleScope.launch {
                             CallManager.playDtmfTone(digit)

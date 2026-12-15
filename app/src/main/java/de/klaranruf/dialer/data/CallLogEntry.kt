@@ -6,6 +6,7 @@ data class CallLogEntry(
     val id: Long,
     val number: String,
     val cachedName: String?,
+    val photoUri: String?,
     val type: Int,
     val dateMillis: Long,
     val durationSeconds: Long

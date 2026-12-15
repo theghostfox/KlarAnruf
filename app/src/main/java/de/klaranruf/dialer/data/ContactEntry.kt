@@ -6,5 +6,6 @@ data class ContactEntry(
     val number: String,
     val normalizedNumber: String,
     val label: String,
-    val isStarred: Boolean
+    val isStarred: Boolean,
+    val photoUri: String?
 )

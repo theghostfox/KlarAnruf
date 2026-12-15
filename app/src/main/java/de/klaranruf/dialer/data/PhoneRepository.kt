@@ -45,13 +45,13 @@ object PhoneRepository {
                 }
                 context.startActivity(fallback)
             } catch (_: Exception) {
-                // Ignore if no activity can handle tel:
+                // Ignore if no dialer handles tel:
             }
             false
         }
     }
 
-    suspend fun lookupContactName(context: Context, phoneNumber: String?): String? = withContext(Dispatchers.IO) {
+    suspend fun lookupCallerInfo(context: Context, phoneNumber: String?): CallerInfo? = withContext(Dispatchers.IO) {
         if (phoneNumber.isNullOrBlank()) return@withContext null
         if (!hasPermission(context, Manifest.permission.READ_CONTACTS)) return@withContext null
 
@@ -59,11 +59,18 @@ object PhoneRepository {
             ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
             Uri.encode(phoneNumber)
         )
-        val projection = arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME)
+        val projection = arrayOf(
+            ContactsContract.PhoneLookup.DISPLAY_NAME,
+            ContactsContract.PhoneLookup.PHOTO_URI,
+            ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI
+        )
         try {
             context.contentResolver.query(lookupUri, projection, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
-                    return@withContext cursor.getString(0)?.takeIf { it.isNotBlank() }
+                    val name = cursor.getString(0)?.takeIf { it.isNotBlank() }
+                    val photo = cursor.getString(1)?.takeIf { it.isNotBlank() }
+                        ?: cursor.getString(2)?.takeIf { it.isNotBlank() }
+                    return@withContext CallerInfo(displayName = name, photoUri = photo)
                 }
             }
         } catch (_: Exception) {
@@ -72,7 +79,7 @@ object PhoneRepository {
         null
     }
 
-    suspend fun loadCallLog(context: Context, limit: Int = 150): List<CallLogEntry> = withContext(Dispatchers.IO) {
+    suspend fun loadCallLog(context: Context, limit: Int = 180): List<CallLogEntry> = withContext(Dispatchers.IO) {
         if (!hasPermission(context, Manifest.permission.READ_CALL_LOG)) {
             return@withContext emptyList()
         }
@@ -82,6 +89,7 @@ object PhoneRepository {
             CallLog.Calls._ID,
             CallLog.Calls.NUMBER,
             CallLog.Calls.CACHED_NAME,
+            CallLog.Calls.CACHED_PHOTO_URI,
             CallLog.Calls.TYPE,
             CallLog.Calls.DATE,
             CallLog.Calls.DURATION
@@ -97,6 +105,7 @@ object PhoneRepository {
                 val idIdx = cursor.getColumnIndexOrThrow(CallLog.Calls._ID)
                 val numberIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
                 val nameIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME)
+                val photoIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_PHOTO_URI)
                 val typeIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
                 val dateIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
                 val durationIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
@@ -107,6 +116,7 @@ object PhoneRepository {
                             id = cursor.getLong(idIdx),
                             number = cursor.getString(numberIdx).orEmpty(),
                             cachedName = cursor.getString(nameIdx),
+                            photoUri = if (photoIdx >= 0) cursor.getString(photoIdx) else null,
                             type = cursor.getInt(typeIdx),
                             dateMillis = cursor.getLong(dateIdx),
                             durationSeconds = cursor.getLong(durationIdx)
@@ -134,6 +144,16 @@ object PhoneRepository {
         }
     }
 
+    suspend fun clearAllCallLogs(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (!hasPermission(context, Manifest.permission.WRITE_CALL_LOG)) return@withContext false
+        try {
+            context.contentResolver.delete(CallLog.Calls.CONTENT_URI, null, null)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun loadContacts(context: Context): List<ContactEntry> = withContext(Dispatchers.IO) {
         if (!hasPermission(context, Manifest.permission.READ_CONTACTS)) {
             return@withContext emptyList()
@@ -147,7 +167,8 @@ object PhoneRepository {
             ContactsContract.CommonDataKinds.Phone.NUMBER,
             ContactsContract.CommonDataKinds.Phone.TYPE,
             ContactsContract.CommonDataKinds.Phone.LABEL,
-            ContactsContract.CommonDataKinds.Phone.STARRED
+            ContactsContract.CommonDataKinds.Phone.STARRED,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
         )
         try {
             context.contentResolver.query(
@@ -163,6 +184,7 @@ object PhoneRepository {
                 val typeIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.TYPE)
                 val labelIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.LABEL)
                 val starredIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.STARRED)
+                val photoIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI)
 
                 while (cursor.moveToNext()) {
                     val contactId = cursor.getLong(idIdx)
@@ -187,7 +209,8 @@ object PhoneRepository {
                             number = number,
                             normalizedNumber = normalized,
                             label = label,
-                            isStarred = cursor.getInt(starredIdx) == 1
+                            isStarred = cursor.getInt(starredIdx) == 1,
+                            photoUri = if (photoIdx >= 0) cursor.getString(photoIdx) else null
                         )
                     )
                 }
@@ -202,9 +225,6 @@ object PhoneRepository {
         return number.filter { it.isDigit() || it == '+' }
     }
 
-    /**
-     * Converts text to T9 keypad digits (e.g. "Oma" -> "662") for instant dialpad search.
-     */
     fun toT9Digits(text: String): String {
         val sb = StringBuilder(text.length)
         for (ch in text.lowercase()) {

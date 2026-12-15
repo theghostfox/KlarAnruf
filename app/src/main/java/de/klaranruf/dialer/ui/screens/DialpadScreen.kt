@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,17 +17,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backspace
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,10 +45,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import de.klaranruf.dialer.audio.AudioEnforcementMode
 import de.klaranruf.dialer.data.ContactEntry
-import de.klaranruf.dialer.ui.components.AudioModeQuickChip
-import de.klaranruf.dialer.ui.components.InitialsAvatar
+import de.klaranruf.dialer.ui.components.ContactAvatar
+import de.klaranruf.dialer.ui.components.groupedCardShape
 
 private data class DialKey(
     val digit: String,
@@ -84,14 +84,12 @@ private val DialRows = listOf(
 fun DialpadScreen(
     number: String,
     matches: List<ContactEntry>,
-    audioMode: AudioEnforcementMode,
     tonesEnabled: Boolean,
     onDigit: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onCall: (String) -> Unit,
-    onSelectContact: (ContactEntry) -> Unit,
-    onCycleAudioMode: () -> Unit
+    onSelectContact: (ContactEntry) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val toneGenerator = remember {
@@ -103,20 +101,8 @@ fun DialpadScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(modifier = Modifier.height(8.dp))
-
-        AudioModeQuickChip(
-            mode = audioMode,
-            onClick = onCycleAudioMode
-        )
-
-        // T9 contact matches (upper area)
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Upper T9 Contact Suggestions area
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -125,31 +111,33 @@ fun DialpadScreen(
         ) {
             if (matches.isNotEmpty()) {
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.Bottom
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom)
                 ) {
-                    items(matches, key = { "${it.id}_${it.normalizedNumber}" }) { contact ->
+                    itemsIndexed(matches, key = { _, c -> "${c.id}_${c.normalizedNumber}" }) { idx, contact ->
                         Surface(
                             onClick = { onSelectContact(contact) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.Transparent,
+                            shape = groupedCardShape(idx, matches.size),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                InitialsAvatar(name = contact.name, size = 38.dp)
+                                ContactAvatar(
+                                    name = contact.name,
+                                    photoUri = contact.photoUri,
+                                    size = 40.dp
+                                )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = contact.name,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -175,140 +163,160 @@ fun DialpadScreen(
             }
         }
 
-        // Number display bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+        // Iconic Pixel Material 3 Expressive Rounded Bottom Sheet Keypad
+        Surface(
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Spacer(modifier = Modifier.width(48.dp))
-            Text(
-                text = number,
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center,
-                fontSize = if (number.length > 14) 24.sp else 32.sp,
-                fontWeight = FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Box(
+            Column(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .combinedClickable(
-                        enabled = number.isNotEmpty(),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onBackspace()
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onClear()
-                        }
-                    ),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (number.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Backspace,
-                        contentDescription = "Löschen",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 3x4 Keypad Grid
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            DialRows.forEach { rowKeys ->
+                // Typed Number Display + Backspace
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    rowKeys.forEach { key ->
-                        Surface(
-                            shape = RoundedCornerShape(32.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier
-                                .size(width = 96.dp, height = 64.dp)
-                                .clip(RoundedCornerShape(32.dp))
-                                .combinedClickable(
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (tonesEnabled) {
-                                            runCatching { toneGenerator?.startTone(key.tone, 90) }
-                                        }
-                                        onDigit(key.digit)
-                                    },
-                                    onLongClick = {
-                                        if (key.longPressValue != null) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onDigit(key.longPressValue)
+                    Spacer(modifier = Modifier.width(48.dp))
+                    Text(
+                        text = number,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center,
+                        fontSize = if (number.length > 14) 24.sp else 32.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                enabled = number.isNotEmpty(),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onBackspace()
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onClear()
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (number.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Backspace,
+                                contentDescription = "Löschen",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+
+                // 3x4 Pixel Pill Keypad Grid
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DialRows.forEach { rowKeys ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowKeys.forEach { key ->
+                                Surface(
+                                    shape = RoundedCornerShape(32.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(62.dp)
+                                        .clip(RoundedCornerShape(32.dp))
+                                        .combinedClickable(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (tonesEnabled) {
+                                                    runCatching { toneGenerator?.startTone(key.tone, 90) }
+                                                }
+                                                onDigit(key.digit)
+                                            },
+                                            onLongClick = {
+                                                if (key.longPressValue != null) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onDigit(key.longPressValue)
+                                                }
+                                            }
+                                        )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = key.digit,
+                                            fontSize = 27.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (key.letters.isNotEmpty()) {
+                                            Text(
+                                                text = key.letters,
+                                                fontSize = 10.sp,
+                                                letterSpacing = 1.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
-                                )
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = key.digit,
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (key.letters.isNotEmpty()) {
-                                    Text(
-                                        text = key.letters,
-                                        fontSize = 10.sp,
-                                        letterSpacing = 1.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                             }
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Prominent Google Phone Pill Call Button
+                Button(
+                    onClick = { if (number.isNotBlank()) onCall(number) },
+                    enabled = number.isNotBlank(),
+                    shape = RoundedCornerShape(30.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF146C2E),
+                        contentColor = Color.White,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
+                    modifier = Modifier.height(58.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Call,
+                        contentDescription = "Anrufen",
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Anrufen",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Call Action Button
-        FilledIconButton(
-            onClick = {
-                if (number.isNotBlank()) {
-                    onCall(number)
-                }
-            },
-            enabled = number.isNotBlank(),
-            modifier = Modifier.size(width = 88.dp, height = 62.dp),
-            shape = RoundedCornerShape(32.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = Color(0xFF14804A),
-                contentColor = Color.White,
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-            )
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Call,
-                contentDescription = "Anrufen",
-                modifier = Modifier.size(30.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
     }
 }
