@@ -11,46 +11,57 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF0E6B53),
+// Authentic Google Pixel Blue fallback colors (Pixel 10a uses Dynamic Color on Android 12+)
+private val PixelLightColors = lightColorScheme(
+    primary = Color(0xFF0B57D0),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFB7F2DC),
-    onPrimaryContainer = Color(0xFF002117),
-    secondary = Color(0xFF4A635A),
+    primaryContainer = Color(0xFFD3E3FD),
+    onPrimaryContainer = Color(0xFF041E49),
+    secondary = Color(0xFF00639B),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCDE9DD),
-    onSecondaryContainer = Color(0xFF072019),
-    tertiary = Color(0xFF3E6375),
+    secondaryContainer = Color(0xFFC2E7FF),
+    onSecondaryContainer = Color(0xFF001D35),
+    tertiary = Color(0xFF146C2E),
     onTertiary = Color.White,
-    background = Color(0xFFF6FBF8),
-    onBackground = Color(0xFF171D1B),
-    surface = Color(0xFFF6FBF8),
-    onSurface = Color(0xFF171D1B),
-    surfaceVariant = Color(0xFFDBE5DF),
-    onSurfaceVariant = Color(0xFF3F4945),
-    error = Color(0xFFBA1A1A),
+    background = Color(0xFFF8F9FA),
+    onBackground = Color(0xFF1F1F1F),
+    surface = Color(0xFFF8F9FA),
+    onSurface = Color(0xFF1F1F1F),
+    surfaceVariant = Color(0xFFE1E3E1),
+    onSurfaceVariant = Color(0xFF444746),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF3F6FC),
+    surfaceContainer = Color(0xFFEDF2FA),
+    surfaceContainerHigh = Color(0xFFE7EEF8),
+    surfaceContainerHighest = Color(0xFFE1E9F5),
+    error = Color(0xFFB3261E),
     onError = Color.White
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF7CD9BC),
-    onPrimary = Color(0xFF003829),
-    primaryContainer = Color(0xFF00513D),
-    onPrimaryContainer = Color(0xFFB7F2DC),
-    secondary = Color(0xFFB1CCC1),
-    onSecondary = Color(0xFF1D352D),
-    secondaryContainer = Color(0xFF334C43),
-    onSecondaryContainer = Color(0xFFCDE9DD),
-    tertiary = Color(0xFFA6CCE0),
-    onTertiary = Color(0xFF093545),
-    background = Color(0xFF0F1513),
-    onBackground = Color(0xFFDFE4E0),
-    surface = Color(0xFF0F1513),
-    onSurface = Color(0xFFDFE4E0),
-    surfaceVariant = Color(0xFF3F4945),
-    onSurfaceVariant = Color(0xFFBFC9C3),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005)
+private val PixelDarkColors = darkColorScheme(
+    primary = Color(0xFFA8C7FA),
+    onPrimary = Color(0xFF062E6F),
+    primaryContainer = Color(0xFF0842A0),
+    onPrimaryContainer = Color(0xFFD3E3FD),
+    secondary = Color(0xFF7FCFFF),
+    onSecondary = Color(0xFF003355),
+    secondaryContainer = Color(0xFF004A77),
+    onSecondaryContainer = Color(0xFFC2E7FF),
+    tertiary = Color(0xFF6DD58C),
+    onTertiary = Color(0xFF0A3818),
+    background = Color(0xFF111318),
+    onBackground = Color(0xFFE2E2E9),
+    surface = Color(0xFF111318),
+    onSurface = Color(0xFFE2E2E9),
+    surfaceVariant = Color(0xFF44474F),
+    onSurfaceVariant = Color(0xFFC4C6D0),
+    surfaceContainerLowest = Color(0xFF0C0E13),
+    surfaceContainerLow = Color(0xFF191C20),
+    surfaceContainer = Color(0xFF1D2024),
+    surfaceContainerHigh = Color(0xFF282A2F),
+    surfaceContainerHighest = Color(0xFF33353A),
+    error = Color(0xFFF2B8B5),
+    onError = Color(0xFF601410)
 )
 
 @Composable
@@ -64,8 +75,8 @@ fun KlarAnrufTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColors
-        else -> LightColors
+        darkTheme -> PixelDarkColors
+        else -> PixelLightColors
     }
 
     MaterialTheme(

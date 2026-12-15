@@ -8,7 +8,7 @@ class CallActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         when (intent?.action) {
-            ACTION_ANSWER -> CallManager.answerIncomingCall(forceSpeaker = false)
+            ACTION_ANSWER -> CallManager.answerIncomingCall()
             ACTION_DECLINE_OR_HANGUP -> CallManager.rejectOrHangup()
             ACTION_TOGGLE_MUTE -> CallManager.toggleMute()
             ACTION_TOGGLE_SPEAKER -> CallManager.toggleSpeakerQuick()

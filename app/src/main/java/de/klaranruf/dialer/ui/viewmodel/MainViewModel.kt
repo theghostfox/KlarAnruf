@@ -17,8 +17,7 @@ import kotlinx.coroutines.launch
 enum class CallLogFilter(val label: String) {
     ALL("Alle"),
     MISSED("Verpasst"),
-    INCOMING("Eingehend"),
-    OUTGOING("Ausgehend")
+    CONTACTS("Kontakte")
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -26,22 +25,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _dialNumber = MutableStateFlow("")
     val dialNumber: StateFlow<String> = _dialNumber.asStateFlow()
 
+    private val _globalSearchQuery = MutableStateFlow("")
+    val globalSearchQuery: StateFlow<String> = _globalSearchQuery.asStateFlow()
+
     private val _callLogs = MutableStateFlow<List<CallLogEntry>>(emptyList())
     val callLogs: StateFlow<List<CallLogEntry>> = _callLogs.asStateFlow()
 
     private val _contacts = MutableStateFlow<List<ContactEntry>>(emptyList())
     val contacts: StateFlow<List<ContactEntry>> = _contacts.asStateFlow()
 
-    private val _contactSearchQuery = MutableStateFlow("")
-    val contactSearchQuery: StateFlow<String> = _contactSearchQuery.asStateFlow()
-
     private val _callLogFilter = MutableStateFlow(CallLogFilter.ALL)
     val callLogFilter: StateFlow<CallLogFilter> = _callLogFilter.asStateFlow()
 
-    private val _isLoading = MutableStateFlow(false)
-    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+    val favorites: StateFlow<List<ContactEntry>> = combine(_contacts, _callLogs) { allContacts, _ ->
+        allContacts.filter { it.isStarred }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Instant T9 + number matching for the dialpad
+    // T9 + phone number instant matching for the dialpad
     val dialpadMatches: StateFlow<List<ContactEntry>> = combine(
         _dialNumber,
         _contacts
@@ -58,8 +58,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Global top search bar filtering for Contacts
     val filteredContacts: StateFlow<List<ContactEntry>> = combine(
-        _contactSearchQuery,
+        _globalSearchQuery,
         _contacts
     ) { query, allContacts ->
         val trimmed = query.trim()
@@ -76,25 +77,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Filtered call logs (respecting both chips and global search bar)
     val filteredCallLogs: StateFlow<List<CallLogEntry>> = combine(
         _callLogFilter,
+        _globalSearchQuery,
         _callLogs
-    ) { filter, logs ->
-        when (filter) {
+    ) { filter, query, logs ->
+        val byChip = when (filter) {
             CallLogFilter.ALL -> logs
             CallLogFilter.MISSED -> logs.filter { it.isMissed }
-            CallLogFilter.INCOMING -> logs.filter { it.type == android.provider.CallLog.Calls.INCOMING_TYPE }
-            CallLogFilter.OUTGOING -> logs.filter { it.type == android.provider.CallLog.Calls.OUTGOING_TYPE }
+            CallLogFilter.CONTACTS -> logs.filter { !it.cachedName.isNullOrBlank() }
+        }
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            byChip
+        } else {
+            val lower = trimmed.lowercase()
+            byChip.filter { entry ->
+                entry.displayTitle.lowercase().contains(lower) ||
+                    entry.number.contains(trimmed, ignoreCase = true)
+            }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun refreshAll() {
         viewModelScope.launch {
-            _isLoading.value = true
             val ctx = getApplication<Application>()
             _callLogs.value = PhoneRepository.loadCallLog(ctx)
             _contacts.value = PhoneRepository.loadContacts(ctx)
-            _isLoading.value = false
         }
     }
 
@@ -118,8 +128,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _dialNumber.value = ""
     }
 
-    fun setContactSearchQuery(query: String) {
-        _contactSearchQuery.value = query
+    fun setGlobalSearchQuery(query: String) {
+        _globalSearchQuery.value = query
     }
 
     fun setCallLogFilter(filter: CallLogFilter) {
@@ -131,6 +141,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val ctx = getApplication<Application>()
             if (PhoneRepository.deleteCallLogEntry(ctx, entryId)) {
                 _callLogs.value = _callLogs.value.filterNot { it.id == entryId }
+            }
+        }
+    }
+
+    fun clearAllCallLogs() {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            if (PhoneRepository.clearAllCallLogs(ctx)) {
+                _callLogs.value = emptyList()
             }
         }
     }

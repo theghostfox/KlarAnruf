@@ -7,6 +7,7 @@ data class CallItemUi(
     val id: String,
     val number: String,
     val displayName: String,
+    val photoUri: String?,
     val state: Int,
     val stateLabel: String,
     val connectTimeMillis: Long,
@@ -23,8 +24,7 @@ data class InCallUiState(
     val activeEndpoint: AudioEndpointOption? = null,
     val availableEndpoints: List<AudioEndpointOption> = emptyList(),
     val enforcementMode: AudioEnforcementMode = AudioEnforcementMode.FORCE_EARPIECE,
-    val isManuallyOverridden: Boolean = false,
-    val enforcementStatusText: String = ""
+    val isManuallyOverridden: Boolean = false
 ) {
     val hasActiveCalls: Boolean
         get() = calls.isNotEmpty()

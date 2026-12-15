@@ -96,7 +96,7 @@
             </intent-filter>
         </service>
 
-        <!-- Handles Notification Action Buttons (Answer / Hangup / Mute / Speaker) -->
+        <!-- Handles Notification Action Buttons -->
         <receiver
             android:name=".telecom.CallActionReceiver"
             android:exported="false" />

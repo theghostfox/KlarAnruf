@@ -1,7 +1,6 @@
 package de.klaranruf.dialer.telecom
 
 import de.klaranruf.dialer.audio.AudioEndpointOption
-import de.klaranruf.dialer.audio.AudioEnforcementMode
 import de.klaranruf.dialer.audio.AudioPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,8 +30,8 @@ object CallManager {
         _uiState.value = newState
     }
 
-    fun answerIncomingCall(forceSpeaker: Boolean = false) {
-        service?.answerIncomingCall(forceSpeaker)
+    fun answerIncomingCall() {
+        service?.answerIncomingCall()
     }
 
     fun rejectOrHangup(callId: String? = null) {
@@ -57,10 +56,6 @@ object CallManager {
 
     fun selectAudioEndpoint(option: AudioEndpointOption) {
         service?.selectAudioEndpointManually(option)
-    }
-
-    fun reEnforcePhoneAudioNow(targetMode: AudioEnforcementMode? = null) {
-        service?.reEnforcePhoneAudioNow(targetMode)
     }
 
     fun playDtmfTone(digit: Char) {

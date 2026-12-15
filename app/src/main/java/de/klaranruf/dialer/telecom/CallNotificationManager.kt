@@ -19,7 +19,6 @@ object CallNotificationManager {
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        // Sound/vibration disabled on channel because Android Telecom plays the system ringtone
         val incomingChannel = NotificationChannel(
             CHANNEL_INCOMING,
             "Eingehende Anrufe",
@@ -36,7 +35,7 @@ object CallNotificationManager {
             "Laufende Anrufe",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Status laufender Telefonate und Audio-Routing"
+            description = "Status laufender Telefonate"
             setSound(null, null)
             enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC

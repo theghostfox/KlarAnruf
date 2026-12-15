@@ -1,4 +1,4 @@
-name: Build & Release KlarAnruf APK
+name: Build & Release Telefon (KlarAnruf) APK
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build Android Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -46,7 +46,6 @@ jobs:
               echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD"
               echo "KEY_ALIAS=$SECRET_KEY_ALIAS"
               echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD"
-              echo "SIGNING_MODE=persistent"
             } >> "$GITHUB_ENV"
             echo "Verwende dauerhaften Release-Keystore aus GitHub Secrets."
           else
@@ -64,9 +63,8 @@ jobs:
               echo "KEYSTORE_PASSWORD=klaranruf123"
               echo "KEY_ALIAS=klaranruf"
               echo "KEY_PASSWORD=klaranruf123"
-              echo "SIGNING_MODE=ephemeral"
             } >> "$GITHUB_ENV"
-            echo "Hinweis: Kein Keystore-Secret hinterlegt -> automatischer Release-Signaturschlüssel erzeugt."
+            echo "Kein Keystore-Secret hinterlegt -> automatischer Release-Signaturschlüssel erzeugt."
           fi
 
       - name: Build Signed Release APK
@@ -101,12 +99,11 @@ jobs:
           files: ${{ steps.apk.outputs.apk_path }}
           generate_release_notes: true
           body: |
-            ## KlarAnruf ${{ github.ref_name }}
+            ## Telefon / KlarAnruf ${{ github.ref_name }}
 
-            Vollständige Android-Telefon-App (Jetpack Compose, Material 3) mit automatischer Audio-Erzwingung auf **Ohrmuschel** oder **Telefonlautsprecher** statt Bluetooth.
+            Pixel-Standard-Telefon-App im **Google Material 3 Expressive Design** mit integrierter automatischer Audio-Erzwingung (Ohrmuschel oder Telefonlautsprecher statt Bluetooth).
 
-            ### Installation (z. B. Pixel 10a)
+            ### Installation auf dem Pixel 10a
             1. `${{ steps.apk.outputs.apk_path }}` herunterladen und installieren.
-            2. App öffnen -> **Als Standard-Telefon-App festlegen**.
-            3. Berechtigungen (Telefon, Kontakte, Anrufliste, Benachrichtigungen) erlauben.
-            4. Im Tab **Audio** oder über den Schnell-Chip im Tastenfeld den gewünschten Modus wählen.
+            2. App **Telefon** öffnen -> **Als Standard-Telefon-App festlegen** & Berechtigungen erlauben.
+            3. Über das Menü oben links (`≡`) -> **Einstellungen** gewünschten Audio-Modus (*Ohrmuschel erzwingen* ist voreingestellt) sowie Anruf-Geste (*Horizontal wischen* oder *Einmal tippen*) prüfen.

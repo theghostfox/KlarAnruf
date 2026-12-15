@@ -1,17 +1,32 @@
 package de.klaranruf.dialer.ui.screens
 
 import android.telecom.Call
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -19,33 +34,33 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dialpad
-import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapCalls
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,44 +68,54 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.klaranruf.dialer.audio.AudioEndpointKind
 import de.klaranruf.dialer.audio.AudioEndpointOption
-import de.klaranruf.dialer.audio.AudioEnforcementMode
+import de.klaranruf.dialer.audio.IncomingCallGesture
 import de.klaranruf.dialer.telecom.CallItemUi
 import de.klaranruf.dialer.telecom.InCallUiState
-import de.klaranruf.dialer.ui.components.InitialsAvatar
+import de.klaranruf.dialer.ui.components.ContactAvatar
+import de.klaranruf.dialer.ui.components.ExpressiveScallopShape
 import de.klaranruf.dialer.ui.components.endpointIconFor
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.roundToInt
+
+private val PixelCallCanvas = Color(0xFF111318)
+private val PixelCallSheet = Color(0xFF1D2026)
+private val PixelCallTileDefault = Color(0xFF2B2F38)
+private val PixelEndCallRed = Color(0xFFD93025)
+private val PixelAnswerGreen = Color(0xFF1E8E3E)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InCallScreen(
     uiState: InCallUiState,
-    onAnswer: (forceSpeaker: Boolean) -> Unit,
+    incomingGesture: IncomingCallGesture,
+    onAnswer: () -> Unit,
     onHangup: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onToggleHold: () -> Unit,
     onSwapCalls: () -> Unit,
     onSelectEndpoint: (AudioEndpointOption) -> Unit,
-    onReEnforcePhoneAudio: () -> Unit,
     onSendDtmf: (Char) -> Unit
 ) {
     val primary = uiState.primaryCall
     var showAudioSheet by remember { mutableStateOf(false) }
+    var showMoreSheet by remember { mutableStateOf(false) }
     var showInCallKeypad by remember { mutableStateOf(false) }
     var dtmfBuffer by remember { mutableStateOf("") }
 
-    // Live ticking duration timer when call is connected
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(primary?.id, primary?.state, primary?.connectTimeMillis) {
         while (primary != null && primary.state == Call.STATE_ACTIVE && primary.connectTimeMillis > 0L) {
@@ -99,20 +124,11 @@ fun InCallScreen(
         }
     }
 
-    val backgroundBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF0B241E),
-            Color(0xFF0E1B18),
-            Color(0xFF090E0D)
-        )
-    )
-
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backgroundBrush)
+            .background(PixelCallCanvas)
             .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
         if (primary == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -126,27 +142,47 @@ fun InCallScreen(
         }
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Secondary held call strip (if 2 calls exist)
+            // Top area: Call duration / state (Google Phone M3 Expressive puts timer cleanly at top)
+            Spacer(modifier = Modifier.height(20.dp))
+
+            val topStatusText = if (primary.state == Call.STATE_ACTIVE && primary.connectTimeMillis > 0L) {
+                formatCallElapsed(((nowMillis - primary.connectTimeMillis).coerceAtLeast(0L)) / 1000L)
+            } else {
+                primary.stateLabel
+            }
+
+            Text(
+                text = topStatusText,
+                color = Color(0xFFC4C6D0),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium
+            )
+
+            // Secondary held call banner if a 2nd call exists
             uiState.secondaryCall?.let { second ->
+                Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     onClick = onSwapCalls,
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.White.copy(alpha = 0.12f),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(50),
+                    color = PixelCallTileDefault,
+                    modifier = Modifier.padding(horizontal = 24.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.SwapCalls, contentDescription = null, tint = Color(0xFFA7F3D0))
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.SwapCalls,
+                            contentDescription = null,
+                            tint = Color(0xFFA8C7FA),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${second.displayName} • ${second.stateLabel} (Tippen zum Wechseln)",
+                            text = "${second.displayName} • ${second.stateLabel}",
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
@@ -154,94 +190,147 @@ fun InCallScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
             }
 
-            // Live Audio Status Pill
-            AudioRoutingStatusPill(
-                activeEndpoint = uiState.activeEndpoint,
-                enforcementMode = uiState.enforcementMode,
-                isManuallyOverridden = uiState.isManuallyOverridden,
-                statusText = uiState.enforcementStatusText,
-                onClick = { showAudioSheet = true }
-            )
+            Spacer(modifier = Modifier.height(22.dp))
 
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // Caller Info
-            InitialsAvatar(name = primary.displayName, size = 86.dp)
-            Spacer(modifier = Modifier.height(18.dp))
-
+            // Huge Pixel Caller Name + Number
             Text(
                 text = primary.displayName,
                 color = Color.White,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 34.sp,
+                lineHeight = 40.sp,
+                fontWeight = FontWeight.Normal,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 24.dp)
             )
 
             if (primary.number.isNotBlank() && primary.number != primary.displayName) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = primary.number,
-                    color = Color.White.copy(alpha = 0.72f),
-                    style = MaterialTheme.typography.bodyLarge
+                    color = Color(0xFFC4C6D0),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Normal
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val durationText = if (primary.state == Call.STATE_ACTIVE && primary.connectTimeMillis > 0L) {
-                formatCallElapsed(((nowMillis - primary.connectTimeMillis).coerceAtLeast(0L)) / 1000L)
-            } else {
-                primary.stateLabel
+            // Center Contact Photo / Avatar (rotating M3 Expressive scallop while ringing!)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                if (primary.isIncoming) {
+                    RotatingExpressiveCallerAvatar(
+                        name = primary.displayName,
+                        photoUri = primary.photoUri
+                    )
+                } else {
+                    ContactAvatar(
+                        name = primary.displayName,
+                        photoUri = primary.photoUri,
+                        size = 144.dp
+                    )
+                }
             }
-            Text(
-                text = durationText,
-                color = Color(0xFFA7F3D0),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium
-            )
 
-            Spacer(modifier = Modifier.weight(1f))
-
+            // Bottom Controls Area
             if (primary.isIncoming) {
-                IncomingCallControls(
-                    enforcementMode = uiState.enforcementMode,
-                    onAnswer = { onAnswer(false) },
-                    onAnswerSpeaker = { onAnswer(true) },
-                    onDecline = onHangup
-                )
-            } else if (showInCallKeypad) {
-                InCallDtmfPanel(
-                    typedDigits = dtmfBuffer,
-                    onDigit = { digit ->
-                        dtmfBuffer += digit
-                        onSendDtmf(digit)
-                    },
-                    onClose = { showInCallKeypad = false },
-                    onHangup = onHangup
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 28.dp)
+                ) {
+                    when (incomingGesture) {
+                        IncomingCallGesture.HORIZONTAL_SWIPE -> {
+                            PixelHorizontalSwipeAnswerBar(
+                                onAnswer = onAnswer,
+                                onDecline = onHangup
+                            )
+                        }
+                        IncomingCallGesture.SINGLE_TAP -> {
+                            PixelSingleTapAnswerButtons(
+                                onAnswer = onAnswer,
+                                onDecline = onHangup
+                            )
+                        }
+                    }
+                }
             } else {
-                OngoingCallControls(
-                    primary = primary,
-                    uiState = uiState,
-                    onToggleMute = onToggleMute,
-                    onOpenKeypad = { showInCallKeypad = true },
-                    onToggleSpeaker = onToggleSpeaker,
-                    onOpenAudioPicker = { showAudioSheet = true },
-                    onToggleHold = onToggleHold,
-                    onReEnforcePhoneAudio = onReEnforcePhoneAudio,
-                    onHangup = onHangup
-                )
-            }
+                // Iconic Google Phone M3 Expressive Bottom Rounded Control Sheet
+                Surface(
+                    shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+                    color = PixelCallSheet,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (showInCallKeypad) {
+                            PixelInCallDtmfPanel(
+                                typedDigits = dtmfBuffer,
+                                onDigit = { digit ->
+                                    dtmfBuffer += digit
+                                    onSendDtmf(digit)
+                                },
+                                onClose = { showInCallKeypad = false },
+                                onHangup = onHangup
+                            )
+                        } else {
+                            PixelOngoingCallControlRow(
+                                uiState = uiState,
+                                onOpenKeypad = { showInCallKeypad = true },
+                                onToggleMute = onToggleMute,
+                                onSpeakerOrAudioClick = {
+                                    val hasExternalAudio = uiState.availableEndpoints.any {
+                                        it.kind == AudioEndpointKind.BLUETOOTH || it.kind == AudioEndpointKind.WIRED_HEADSET
+                                    }
+                                    if (hasExternalAudio) {
+                                        showAudioSheet = true
+                                    } else {
+                                        onToggleSpeaker()
+                                    }
+                                },
+                                onOpenMore = { showMoreSheet = true }
+                            )
 
-            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(24.dp))
+
+                            // Prominent wide Material 3 Expressive Red End-Call Pill
+                            Button(
+                                onClick = onHangup,
+                                shape = RoundedCornerShape(36.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = PixelEndCallRed,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(vertical = 18.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth(0.76f)
+                                    .height(68.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CallEnd,
+                                    contentDescription = "Auflegen",
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        // Audio Endpoint Selection Sheet
+        // Audio Source Selection Sheet (clean Google Phone style)
         if (showAudioSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showAudioSheet = false },
@@ -254,18 +343,11 @@ fun InCallScreen(
                         .navigationBarsPadding()
                 ) {
                     Text(
-                        text = "Audioausgabe wählen",
+                        text = "Audio",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Medium
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Aktuelle Regel: ${uiState.enforcementMode.title}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-
+                    Spacer(modifier = Modifier.height(12.dp))
                     uiState.availableEndpoints.forEach { option ->
                         Surface(
                             onClick = {
@@ -274,7 +356,7 @@ fun InCallScreen(
                             },
                             shape = RoundedCornerShape(16.dp),
                             color = if (option.isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
+                                MaterialTheme.colorScheme.secondaryContainer
                             } else {
                                 Color.Transparent
                             },
@@ -292,7 +374,7 @@ fun InCallScreen(
                                     imageVector = endpointIconFor(option.kind),
                                     contentDescription = null,
                                     tint = if (option.isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                        MaterialTheme.colorScheme.onSecondaryContainer
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     }
@@ -314,21 +396,60 @@ fun InCallScreen(
                             }
                         }
                     }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+            }
+        }
 
-                    if (uiState.enforcementMode != AudioEnforcementMode.SYSTEM_DEFAULT && uiState.isManuallyOverridden) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(
+        // More Sheet (Hold / Audio / Swap Calls — matches Google Phone M3E "Mehr" button)
+        if (showMoreSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showMoreSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                        .navigationBarsPadding()
+                ) {
+                    Text(
+                        text = "Mehr",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (primary.canHold || primary.isHolding) {
+                        MoreSheetRow(
+                            icon = if (primary.isHolding) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            label = if (primary.isHolding) "Anruf fortsetzen" else "Halten",
                             onClick = {
-                                onReEnforcePhoneAudio()
-                                showAudioSheet = false
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Telefonaudio wieder erzwingen")
-                        }
+                                onToggleHold()
+                                showMoreSheet = false
+                            }
+                        )
                     }
+
+                    if (uiState.secondaryCall != null) {
+                        MoreSheetRow(
+                            icon = Icons.Rounded.SwapCalls,
+                            label = "Zwischen Anrufen wechseln",
+                            onClick = {
+                                onSwapCalls()
+                                showMoreSheet = false
+                            }
+                        )
+                    }
+
+                    MoreSheetRow(
+                        icon = Icons.Rounded.VolumeUp,
+                        label = "Audioausgabe wählen",
+                        onClick = {
+                            showMoreSheet = false
+                            showAudioSheet = true
+                        }
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
                 }
             }
@@ -337,286 +458,266 @@ fun InCallScreen(
 }
 
 @Composable
-private fun AudioRoutingStatusPill(
-    activeEndpoint: AudioEndpointOption?,
-    enforcementMode: AudioEnforcementMode,
-    isManuallyOverridden: Boolean,
-    statusText: String,
-    onClick: () -> Unit
+private fun RotatingExpressiveCallerAvatar(
+    name: String,
+    photoUri: String?
 ) {
-    val activeKind = activeEndpoint?.kind ?: AudioEndpointKind.EARPIECE
-    val isBluetooth = activeKind == AudioEndpointKind.BLUETOOTH
-    val bgColor = when {
-        isBluetooth && enforcementMode != AudioEnforcementMode.SYSTEM_DEFAULT && !isManuallyOverridden ->
-            Color(0xFF7A4B00).copy(alpha = 0.75f)
-        enforcementMode != AudioEnforcementMode.SYSTEM_DEFAULT && !isManuallyOverridden ->
-            Color(0xFF0E6B53).copy(alpha = 0.85f)
-        else -> Color.White.copy(alpha = 0.14f)
-    }
+    val infiniteTransition = rememberInfiniteTransition(label = "scallop_spin")
+    val angle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 22000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "scallop_rotation"
+    )
+    val scallopShape = remember { ExpressiveScallopShape(lobes = 12, amplitudeRatio = 0.055f) }
 
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = bgColor
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = endpointIconFor(activeKind),
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = activeEndpoint?.displayName ?: statusText.ifBlank { enforcementMode.shortLabel },
-                color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (enforcementMode != AudioEnforcementMode.SYSTEM_DEFAULT && !isManuallyOverridden) {
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Shield,
-                    contentDescription = "Erzwungen",
-                    tint = Color(0xFFA7F3D0),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(182.dp)
+                .graphicsLayer { rotationZ = angle }
+                .clip(scallopShape)
+                .background(Color(0xFF28354E))
+        )
+        ContactAvatar(
+            name = name,
+            photoUri = photoUri,
+            size = 148.dp,
+            shape = CircleShape
+        )
     }
 }
 
 @Composable
-private fun IncomingCallControls(
-    enforcementMode: AudioEnforcementMode,
+private fun PixelHorizontalSwipeAnswerBar(
     onAnswer: () -> Unit,
-    onAnswerSpeaker: () -> Unit,
     onDecline: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
+    var rawDragPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(78.dp)
+            .clip(RoundedCornerShape(39.dp))
+            .background(PixelCallSheet),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = when (enforcementMode) {
-                AudioEnforcementMode.FORCE_EARPIECE -> "Nach Annahme automatisch: Ohrmuschel (kein Bluetooth)"
-                AudioEnforcementMode.FORCE_SPEAKER -> "Nach Annahme automatisch: Telefonlautsprecher"
-                AudioEnforcementMode.SYSTEM_DEFAULT -> "Audio-Modus: Systemstandard"
-            },
-            color = Color.White.copy(alpha = 0.78f),
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center
+        val density = LocalDensity.current
+        val handleSize = 66.dp
+        val maxOffsetPx = with(density) { ((maxWidth - handleSize - 12.dp) / 2f).toPx().coerceAtLeast(1f) }
+        val thresholdPx = maxOffsetPx * 0.68f
+
+        val animatedOffset by animateFloatAsState(
+            targetValue = if (isDragging) rawDragPx else 0f,
+            animationSpec = spring(stiffness = 500f),
+            label = "swipe_handle_offset"
         )
-
-        Spacer(modifier = Modifier.height(22.dp))
-
-        if (enforcementMode != AudioEnforcementMode.FORCE_SPEAKER) {
-            Surface(
-                onClick = onAnswerSpeaker,
-                shape = RoundedCornerShape(50),
-                color = Color.White.copy(alpha = 0.14f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Direkt mit Lautsprecher annehmen",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(26.dp))
-        }
+        val displayOffset = if (isDragging) rawDragPx else animatedOffset
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FilledIconButton(
-                    onClick = onDecline,
-                    modifier = Modifier.size(74.dp),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Color(0xFFD93025),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(Icons.Rounded.CallEnd, contentDescription = "Ablehnen", modifier = Modifier.size(34.dp))
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Ablehnen", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FilledIconButton(
-                    onClick = onAnswer,
-                    modifier = Modifier.size(74.dp),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Color(0xFF188038),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(Icons.Rounded.Call, contentDescription = "Annehmen", modifier = Modifier.size(34.dp))
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Annehmen", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        Spacer(modifier = Modifier.height(20.dp))
-    }
-}
-
-@Composable
-private fun OngoingCallControls(
-    primary: CallItemUi,
-    uiState: InCallUiState,
-    onToggleMute: () -> Unit,
-    onOpenKeypad: () -> Unit,
-    onToggleSpeaker: () -> Unit,
-    onOpenAudioPicker: () -> Unit,
-    onToggleHold: () -> Unit,
-    onReEnforcePhoneAudio: () -> Unit,
-    onHangup: () -> Unit
-) {
-    val isSpeakerActive = uiState.activeEndpoint?.kind == AudioEndpointKind.SPEAKER
-    val isBluetoothActive = uiState.activeEndpoint?.kind == AudioEndpointKind.BLUETOOTH
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (uiState.enforcementStatusText.isNotBlank()) {
             Text(
-                text = uiState.enforcementStatusText,
-                color = Color.White.copy(alpha = 0.65f),
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center
+                text = "Ablehnen",
+                color = Color(0xFFF2B8B5),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium
             )
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        // Row 1: Mute, Keypad, Speaker
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            CallControlTile(
-                icon = if (uiState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                label = if (uiState.isMuted) "Stumm aktiv" else "Stumm",
-                selected = uiState.isMuted,
-                onClick = onToggleMute
-            )
-            CallControlTile(
-                icon = Icons.Rounded.Dialpad,
-                label = "Tastenfeld",
-                selected = false,
-                onClick = onOpenKeypad
-            )
-            CallControlTile(
-                icon = Icons.Rounded.VolumeUp,
-                label = "Lautsprecher",
-                selected = isSpeakerActive,
-                onClick = onToggleSpeaker
+            Text(
+                text = "Annehmen",
+                color = Color(0xFF81C995),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium
             )
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // Row 2: Audio Picker, Hold, Force Phone Audio
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            CallControlTile(
-                icon = Icons.Rounded.Tune,
-                label = "Audio-Quelle",
-                selected = isBluetoothActive,
-                onClick = onOpenAudioPicker
-            )
-            CallControlTile(
-                icon = if (primary.isHolding) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                label = if (primary.isHolding) "Fortsetzen" else "Halten",
-                selected = primary.isHolding,
-                enabled = primary.canHold || primary.isHolding,
-                onClick = onToggleHold
-            )
-            CallControlTile(
-                icon = Icons.Rounded.Hearing,
-                label = "Telefon-Audio",
-                selected = !isBluetoothActive && !uiState.isManuallyOverridden &&
-                    uiState.enforcementMode != AudioEnforcementMode.SYSTEM_DEFAULT,
-                onClick = onReEnforcePhoneAudio
-            )
+        val handleColor = when {
+            displayOffset > thresholdPx * 0.45f -> PixelAnswerGreen
+            displayOffset < -thresholdPx * 0.45f -> PixelEndCallRed
+            else -> Color.White
         }
+        val iconTint = if (handleColor == Color.White) PixelCallCanvas else Color.White
 
-        Spacer(modifier = Modifier.height(34.dp))
-
-        // Hangup button
-        FilledIconButton(
-            onClick = onHangup,
-            modifier = Modifier.size(width = 92.dp, height = 70.dp),
-            shape = RoundedCornerShape(36.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = Color(0xFFD93025),
-                contentColor = Color.White
-            )
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(displayOffset.roundToInt(), 0) }
+                .size(handleSize)
+                .clip(CircleShape)
+                .background(handleColor)
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { delta ->
+                        rawDragPx = (rawDragPx + delta).coerceIn(-maxOffsetPx, maxOffsetPx)
+                    },
+                    onDragStarted = { isDragging = true },
+                    onDragStopped = {
+                        when {
+                            rawDragPx >= thresholdPx -> onAnswer()
+                            rawDragPx <= -thresholdPx -> onDecline()
+                        }
+                        isDragging = false
+                        rawDragPx = 0f
+                    }
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.CallEnd, contentDescription = "Auflegen", modifier = Modifier.size(34.dp))
+            Icon(
+                imageVector = if (displayOffset < -thresholdPx * 0.45f) Icons.Rounded.CallEnd else Icons.Rounded.Call,
+                contentDescription = "Wischen zum Annehmen oder Ablehnen",
+                tint = iconTint,
+                modifier = Modifier.size(30.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun CallControlTile(
+private fun PixelSingleTapAnswerButtons(
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Button(
+            onClick = onDecline,
+            shape = RoundedCornerShape(36.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = PixelEndCallRed,
+                contentColor = Color.White
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .height(72.dp)
+        ) {
+            Icon(Icons.Rounded.CallEnd, contentDescription = null, modifier = Modifier.size(26.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Ablehnen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+        }
+
+        Button(
+            onClick = onAnswer,
+            shape = RoundedCornerShape(36.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = PixelAnswerGreen,
+                contentColor = Color.White
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .height(72.dp)
+        ) {
+            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(26.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Annehmen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun PixelOngoingCallControlRow(
+    uiState: InCallUiState,
+    onOpenKeypad: () -> Unit,
+    onToggleMute: () -> Unit,
+    onSpeakerOrAudioClick: () -> Unit,
+    onOpenMore: () -> Unit
+) {
+    val activeKind = uiState.activeEndpoint?.kind ?: AudioEndpointKind.EARPIECE
+    val isSpeaker = activeKind == AudioEndpointKind.SPEAKER
+    val isBluetooth = activeKind == AudioEndpointKind.BLUETOOTH
+    val isWired = activeKind == AudioEndpointKind.WIRED_HEADSET
+
+    val audioIcon = when {
+        isBluetooth -> Icons.Rounded.BluetoothAudio
+        isWired -> Icons.Rounded.Headset
+        else -> Icons.Rounded.VolumeUp
+    }
+    val audioLabel = when {
+        isBluetooth -> "Bluetooth"
+        isWired -> "Headset"
+        else -> "Lautsprecher"
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        ExpressiveCallControlButton(
+            icon = Icons.Rounded.Dialpad,
+            label = "Tastenfeld",
+            selected = false,
+            onClick = onOpenKeypad
+        )
+        ExpressiveCallControlButton(
+            icon = if (uiState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+            label = "Stumm",
+            selected = uiState.isMuted,
+            onClick = onToggleMute
+        )
+        ExpressiveCallControlButton(
+            icon = audioIcon,
+            label = audioLabel,
+            selected = isSpeaker || isBluetooth,
+            onClick = onSpeakerOrAudioClick
+        )
+        ExpressiveCallControlButton(
+            icon = Icons.Rounded.MoreVert,
+            label = "Mehr",
+            selected = false,
+            onClick = onOpenMore
+        )
+    }
+}
+
+@Composable
+private fun ExpressiveCallControlButton(
     icon: ImageVector,
     label: String,
     selected: Boolean,
-    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    val bg = when {
-        !enabled -> Color.White.copy(alpha = 0.06f)
-        selected -> Color.White
-        else -> Color.White.copy(alpha = 0.14f)
-    }
-    val fg = when {
-        !enabled -> Color.White.copy(alpha = 0.3f)
-        selected -> Color(0xFF0E1B18)
-        else -> Color.White
-    }
+    // Material 3 Expressive shape morph: pill (34dp) when idle -> rounded square (18dp) when active
+    val cornerRadius by animateDpAsState(
+        targetValue = if (selected) 18.dp else 34.dp,
+        animationSpec = spring(stiffness = 450f),
+        label = "m3e_button_morph"
+    )
+    val bgColor = if (selected) Color.White else PixelCallTileDefault
+    val fgColor = if (selected) PixelCallCanvas else Color.White
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(96.dp)
+        modifier = Modifier.width(82.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(62.dp)
-                .clip(CircleShape)
-                .background(bg)
-                .clickable(enabled = enabled, onClick = onClick),
+                .size(width = 74.dp, height = 58.dp)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(bgColor)
+                .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            Icon(imageVector = icon, contentDescription = label, tint = fg, modifier = Modifier.size(28.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = fgColor,
+                modifier = Modifier.size(26.dp)
+            )
         }
         Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = label,
-            color = if (enabled) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.4f),
+            color = Color(0xFFE2E2E9),
             style = MaterialTheme.typography.labelMedium,
-            textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -624,7 +725,34 @@ private fun CallControlTile(
 }
 
 @Composable
-private fun InCallDtmfPanel(
+private fun MoreSheetRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+            Spacer(modifier = Modifier.width(14.dp))
+            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+@Composable
+private fun PixelInCallDtmfPanel(
     typedDigits: String,
     onDigit: (Char) -> Unit,
     onClose: () -> Unit,
@@ -647,28 +775,27 @@ private fun InCallDtmfPanel(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         rows.forEach { row ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 5.dp),
+                    .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 row.forEach { ch ->
                     Surface(
                         onClick = { onDigit(ch) },
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.14f),
-                        modifier = Modifier.size(62.dp)
+                        shape = RoundedCornerShape(28.dp),
+                        color = PixelCallTileDefault,
+                        modifier = Modifier.size(width = 86.dp, height = 52.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = ch.toString(),
                                 color = Color.White,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Medium
+                                fontSize = 24.sp
                             )
                         }
                     }
@@ -676,7 +803,7 @@ private fun InCallDtmfPanel(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -685,7 +812,7 @@ private fun InCallDtmfPanel(
             Surface(
                 onClick = onClose,
                 shape = RoundedCornerShape(28.dp),
-                color = Color.White.copy(alpha = 0.16f)
+                color = PixelCallTileDefault
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
@@ -696,16 +823,16 @@ private fun InCallDtmfPanel(
                     Text("Ausblenden", color = Color.White)
                 }
             }
-            FilledIconButton(
+            Button(
                 onClick = onHangup,
-                modifier = Modifier.size(64.dp),
-                shape = CircleShape,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = Color(0xFFD93025),
+                shape = RoundedCornerShape(32.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PixelEndCallRed,
                     contentColor = Color.White
-                )
+                ),
+                modifier = Modifier.height(54.dp)
             ) {
-                Icon(Icons.Rounded.CallEnd, contentDescription = "Auflegen", modifier = Modifier.size(30.dp))
+                Icon(Icons.Rounded.CallEnd, contentDescription = "Auflegen", modifier = Modifier.size(28.dp))
             }
         }
     }

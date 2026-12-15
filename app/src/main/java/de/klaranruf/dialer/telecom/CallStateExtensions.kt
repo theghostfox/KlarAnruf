@@ -18,7 +18,7 @@ fun Int.toGermanCallStateLabel(): String = when (this) {
     Call.STATE_RINGING -> "Eingehender Anruf"
     Call.STATE_HOLDING -> "Gehalten"
     Call.STATE_ACTIVE -> "Verbunden"
-    Call.STATE_DISCONNECTED -> "Beendet"
+    Call.STATE_DISCONNECTED -> "Anruf beendet"
     Call.STATE_CONNECTING -> "Verbindet…"
     Call.STATE_DISCONNECTING -> "Wird beendet…"
     Call.STATE_SELECT_PHONE_ACCOUNT -> "SIM wählen…"
@@ -29,8 +29,4 @@ fun Int.toGermanCallStateLabel(): String = when (this) {
 
 fun Int.isRingingState(): Boolean {
     return this == Call.STATE_RINGING || this == Call.STATE_SIMULATED_RINGING
-}
-
-fun Int.isEndedState(): Boolean {
-    return this == Call.STATE_DISCONNECTED || this == Call.STATE_DISCONNECTING
 }

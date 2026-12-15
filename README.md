@@ -1,49 +1,24 @@
-# KlarAnruf – Android-Telefon-App mit automatischer Audio-Erzwingung
+# Telefon (KlarAnruf v2.0.0) – Pixel-Standard-Telefon-App mit Audio-Zwang
 
-**KlarAnruf** ist eine vollständige Standard-Telefon-App (`RoleManager.ROLE_DIALER`) in **Kotlin & Jetpack Compose (Material 3)** für Android 11 bis Android 17 (optimiert für Google Pixel / Android 14–17).
+Nachbau der aktuellen **Google-Telefon-App (Material 3 Expressive)** für Pixel-Smartphones (Android 11–17 / Pixel 10a) – ergänzt um die automatische Audio-Erzwingung auf **Ohrmuschel** oder **Telefonlautsprecher** statt Bluetooth.
 
-Kernfunktion: **Automatisches Erzwingen der Anruf-Audioausgabe auf Ohrmuschel oder Telefonlautsprecher statt Bluetooth** – ohne Root und ohne Shizuku.
+## Aufbau (1:1 wie Google Telefon auf Pixel)
 
----
+- **Vertrautes App-Symbol & Name:** Erscheint im Launcher als **Telefon** mit dem gewohnten blauen Hörer-Symbol und übernimmt automatisch die Pixel-Systemfarben (*Material You / Dynamic Color*).
+- **Start-Tab:** Favoriten-Karussell mit echten Kontaktfotos ganz oben, gefüllte Filter-Chips (*Alle*, *Verpasst*, *Kontakte*) und gruppierter Anrufverlauf (*Heute*, *Gestern*, *Älter*) in abgerundeten Material-3-Expressive-Karten.
+- **Tastenfeld-Tab:** T9-Kontaktsuche oben und das gewohnte abgerundete Tastenfeld unten.
+- **Suchleiste & Menü (`≡`):** Oben die gewohnte Pill-Suchleiste „Kontakte suchen“ inkl. Seitenmenü für **Kontakte**, **Anrufverlauf löschen** und **Einstellungen**.
+- **Anrufbildschirm:**
+  - Eingehende Anrufe mit großem Kontaktfoto im rotierenden Material-3-Expressive-Rahmen sowie wahlweise **Horizontal wischen** (Pixel-Standard) oder **Einmal tippen** (große Tasten).
+  - Laufende Gespräche mit Gesprächsdauer ganz oben, 4 abgerundeten Bedienflächen (*Tastenfeld*, *Stumm*, *Lautsprecher*, *Mehr*) und der breiten roten **Auflegen**-Taste.
+- **Unsichtbarer Bluetooth-Schutz im Hintergrund:** Alle Zusatz-Einstellungen sitzen sauber unter `≡ -> Einstellungen -> Audioausgabe bei Anrufen`, sodass im Alltag nichts ablenkt oder versehentlich verstellt wird.
 
-## Funktionen
+## Einrichtung auf dem Pixel 10a
 
-- **Vollwertiger Dialer-Ersatz:**
-  - Wähltastatur mit T9-Kontaktsuche, `+` per langem Druck auf `0` und optionalen DTMF-Tönen.
-  - Anrufliste mit Filtern (*Alle*, *Verpasst*, *Eingehend*, *Ausgehend*), Rückruf und Löschen.
-  - Kontakte-Tab mit Suche und Favoriten-Schnellzugriff.
-  - Vollbild-Anrufbildschirm über dem Sperrbildschirm (`InCallActivity`) inkl. Annäherungssensor, Stumm, Halten, Zweitanruf-Wechsel und In-Call-Tastenfeld.
-  - Native Android-`CallStyle`-Benachrichtigungen für eingehende und laufende Gespräche.
-- **Audio-Erzwingung (Ohrmuschel / Lautsprecher statt Bluetooth):**
-  - Drei Modi: **Systemstandard**, **Immer Ohrmuschel erzwingen**, **Immer Lautsprecher erzwingen**.
-  - Nutzt auf Android 14+ die moderne `InCallService.requestCallEndpointChange()`-API (mit Fallback für Android 11–13).
-  - Mehrfach-Nachprüfung direkt nach Verbindungsaufbau fängt verzögerte Bluetooth-HFP-Umschaltungen (z. B. Autoradio / Kopfhörer) zuverlässig ab.
-  - Feineinstellungen: Bluetooth-Neuverbindungen abfangen, manuellen Wechsel im Gespräch erlauben, Kabel-Headsets optional beibehalten.
-  - Direkt-Button **„Direkt mit Lautsprecher annehmen“** bei eingehenden Anrufen.
-- **Notruf-Sicherheit:** Notrufe (`110` / `112`) werden über `TelecomManager.placeCall()` ausgelöst und von Android automatisch sicher an den vorinstallierten System-Dialer übergeben.
-
----
-
-## Einrichtung auf dem Pixel (z. B. Pixel 10a)
-
-1. Die fertige APK aus **GitHub Releases** herunterladen und installieren.
-2. **KlarAnruf** öffnen und oben auf das Banner (oder im Tab **Audio**) tippen -> **Als Standard-Telefon-App festlegen**.
-3. Die Berechtigungen für Telefon, Kontakte, Anrufliste und Benachrichtigungen bestätigen.
-4. Gewünschten Audio-Modus wählen (*Immer Ohrmuschel erzwingen* ist standardmäßig vorgewählt).
-
----
-
-## Automatischer APK-Bau über GitHub Actions
-
-Der Workflow `.github/workflows/build-apk.yml` baut bei jedem Push auf `main` sowie bei jedem Release-Tag (`v*`) automatisch eine signierte Release-APK (`KlarAnruf-vX.Y.Z.apk`) und hängt sie bei Tags direkt an das GitHub Release an.
-
-### Optionale dauerhafte Signatur (für nahtlose Updates ohne Neuinstallation)
-
-Ohne Secrets erstellt der Workflow automatisch einen temporären Signierschlüssel, sodass der erste Build sofort funktioniert. Wenn du spätere Updates ohne Deinstallation drüberinstallieren willst, hinterlege einmalig unter **Settings -> Secrets and variables -> Actions** diese 4 Repository-Secrets:
-
-| Secret | Beschreibung |
-| :--- | :--- |
-| `KEYSTORE_BASE64` | Base64-codierte `.jks`-Keystore-Datei |
-| `KEYSTORE_PASSWORD` | Keystore-Passwort |
-| `KEY_ALIAS` | Alias des Schlüssels |
-| `KEY_PASSWORD` | Schlüssel-Passwort |
+1. Fertige APK (`KlarAnruf-v2.0.0.apk`) aus **GitHub Releases** installieren.
+2. App **Telefon** öffnen -> als **Standard-Telefon-App** festlegen und Berechtigungen erlauben.
+3. Optional über `≡ -> Einstellungen` prüfen:
+   - **Audioausgabe:** *Immer Ohrmuschel erzwingen* (standardmäßig aktiv) oder *Immer Telefonlautsprecher erzwingen*.
+   - **Geste für eingehende Anrufe:** *Horizontal wischen* oder *Einmal tippen* (sehr gut für ältere Nutzer).
+   - **Kontakte-Tab in unterer Leiste:** Bei Bedarf zuschalten.
+4. Sobald Standard-Rolle und Berechtigungen erteilt sind, verschwindet das Einrichtungs-Banner komplett.

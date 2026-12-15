@@ -15,23 +15,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Hearing
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,139 +38,130 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.klaranruf.dialer.audio.AudioEnforcementMode
 import de.klaranruf.dialer.audio.AudioSettings
+import de.klaranruf.dialer.audio.IncomingCallGesture
+import de.klaranruf.dialer.ui.components.groupedCardShape
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: AudioSettings,
     isDefaultDialer: Boolean,
     missingPermissionsCount: Int,
+    onBack: () -> Unit,
     onRequestDefaultDialer: () -> Unit,
     onRequestPermissions: () -> Unit,
     onSelectMode: (AudioEnforcementMode) -> Unit,
+    onSelectIncomingGesture: (IncomingCallGesture) -> Unit,
     onToggleBluetoothReconnect: (Boolean) -> Unit,
     onToggleAllowManualOverride: (Boolean) -> Unit,
     onToggleOverrideWired: (Boolean) -> Unit,
+    onToggleShowContactsTab: (Boolean) -> Unit,
     onToggleDialpadTones: (Boolean) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // 1. Default Dialer Role Card
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isDefaultDialer) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                } else {
-                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f)
-                }
-            )
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isDefaultDialer) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
-                        contentDescription = null,
-                        tint = if (isDefaultDialer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = if (isDefaultDialer) {
-                            "Standard-Telefon-App aktiv"
-                        } else {
-                            "Nicht als Standard-Telefon-App gesetzt"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (isDefaultDialer) {
-                        "KlarAnruf steuert eingehende und ausgehende Mobilfunk-Anrufe und kann Bluetooth aktiv übersteuern."
-                    } else {
-                        "Damit Android das Erzwingen von Ohrmuschel/Lautsprecher erlaubt, muss KlarAnruf als Standard-Telefon-App gewählt sein."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!isDefaultDialer) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = onRequestDefaultDialer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Als Standard-Telefon-App festlegen")
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Einstellungen") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Zurück"
+                        )
                     }
                 }
-                if (missingPermissionsCount > 0) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onRequestPermissions,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("$missingPermissionsCount fehlende Berechtigung(en) freigeben")
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            // Section 1: Setup Status
+            SettingsSectionLabel("Einrichtung")
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = if (isDefaultDialer) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                } else {
+                    MaterialTheme.colorScheme.errorContainer
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (isDefaultDialer) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = if (isDefaultDialer) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = if (isDefaultDialer) {
+                                "Als Standard-Telefon-App aktiv"
+                            } else {
+                                "Noch nicht als Standard-Telefon-App aktiv"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (isDefaultDialer) {
+                            "Alle regulären Mobilfunk-Anrufe laufen über diese App; Audio-Erzwingung ist im Hintergrund aktiv."
+                        } else {
+                            "Bitte einmalig als Standard-Telefon-App festlegen, damit Audio automatisch aufs Telefon umgeleitet wird."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!isDefaultDialer) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = onRequestDefaultDialer, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Als Standard-Telefon-App festlegen")
+                        }
+                    }
+                    if (missingPermissionsCount > 0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(onClick = onRequestPermissions, modifier = Modifier.fillMaxWidth()) {
+                            Text("$missingPermissionsCount fehlende Berechtigung(en) freigeben")
+                        }
                     }
                 }
             }
-        }
 
-        // 2. Audio Enforcement Mode Selection
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-        ) {
-            Column(modifier = Modifier.padding(vertical = 12.dp)) {
-                Text(
-                    text = "Anruf-Audioausgabe erzwingen",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-                Text(
-                    text = "Legt fest, wohin Telefonate automatisch geleitet werden – auch wenn Bluetooth verbunden ist.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                AudioEnforcementMode.entries.forEachIndexed { index, mode ->
-                    val modeIcon = when (mode) {
-                        AudioEnforcementMode.FORCE_EARPIECE -> Icons.Rounded.Hearing
-                        AudioEnforcementMode.FORCE_SPEAKER -> Icons.Rounded.VolumeUp
-                        AudioEnforcementMode.SYSTEM_DEFAULT -> Icons.Rounded.BluetoothAudio
-                    }
+            // Section 2: Audio Enforcement (Our core addition!)
+            SettingsSectionLabel("Audioausgabe bei Anrufen (Bluetooth-Schutz)")
+            AudioEnforcementMode.entries.forEachIndexed { idx, mode ->
+                Surface(
+                    shape = groupedCardShape(idx, AudioEnforcementMode.entries.size),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSelectMode(mode) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(
                             selected = settings.mode == mode,
                             onClick = { onSelectMode(mode) }
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = modeIcon,
-                            contentDescription = null,
-                            tint = if (settings.mode == mode) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = mode.title,
@@ -185,118 +175,143 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    if (index < AudioEnforcementMode.entries.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsSwitchCard(
+                title = "Bluetooth-Neuverbindung abfangen",
+                subtitle = "Schaltet zurück aufs Telefon, falls sich Bluetooth während des Gesprächs verbindet.",
+                checked = settings.enforceOnBluetoothReconnect,
+                onCheckedChange = onToggleBluetoothReconnect,
+                shape = groupedCardShape(0, 3)
+            )
+            SettingsSwitchCard(
+                title = "Manuellen Wechsel im Gespräch erlauben",
+                subtitle = "Bewusstes Tippen auf Lautsprecher/Bluetooth während des Anrufs bleibt für diesen Anruf aktiv.",
+                checked = settings.allowManualOverridePerCall,
+                onCheckedChange = onToggleAllowManualOverride,
+                shape = groupedCardShape(1, 3)
+            )
+            SettingsSwitchCard(
+                title = "Auch Kabel-Headsets überschreiben",
+                subtitle = "Auslassen, damit eingesteckte USB-C-Headsets normal funktionieren.",
+                checked = settings.overrideWiredHeadset,
+                onCheckedChange = onToggleOverrideWired,
+                shape = groupedCardShape(2, 3)
+            )
+
+            // Section 3: Pixel Incoming Call Gesture
+            SettingsSectionLabel("Geste für eingehende Anrufe")
+            IncomingCallGesture.entries.forEachIndexed { idx, gesture ->
+                Surface(
+                    shape = groupedCardShape(idx, IncomingCallGesture.entries.size),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectIncomingGesture(gesture) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = settings.incomingCallGesture == gesture,
+                            onClick = { onSelectIncomingGesture(gesture) }
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = gesture.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = gesture.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
+
+            // Section 4: Display & Sounds
+            SettingsSectionLabel("Darstellung & Töne")
+            SettingsSwitchCard(
+                title = "Kontakte-Tab in unterer Leiste",
+                subtitle = "Zeigt „Kontakte“ zusätzlich direkt in der unteren Navigationsleiste an (sonst im Menü ≡).",
+                checked = settings.showContactsBottomTab,
+                onCheckedChange = onToggleShowContactsTab,
+                shape = groupedCardShape(0, 2)
+            )
+            SettingsSwitchCard(
+                title = "Tastentöne im Wählfeld",
+                subtitle = "Spielt beim Tippen auf Ziffern dezente DTMF-Töne ab.",
+                checked = settings.dialpadTonesEnabled,
+                onCheckedChange = onToggleDialpadTones,
+                shape = groupedCardShape(1, 2)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Hinweis: Notrufe (110 / 112) übergibt Android aus Sicherheitsgründen automatisch an den vorinstallierten System-Dialer.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+            Spacer(modifier = Modifier.height(24.dp))
         }
-
-        // 3. Fine-Grained Enforcement Behavior
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-        ) {
-            Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                Text(
-                    text = "Feineinstellungen",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-
-                ToggleSettingRow(
-                    title = "Bluetooth-Neuverbindung abfangen",
-                    subtitle = "Schaltet zurück aufs Telefon, falls sich Bluetooth (z. B. Auto) während des Gesprächs neu verbindet.",
-                    checked = settings.enforceOnBluetoothReconnect,
-                    onCheckedChange = onToggleBluetoothReconnect
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                ToggleSettingRow(
-                    title = "Manuellen Wechsel im Gespräch erlauben",
-                    subtitle = "Wenn du im Anrufbildschirm bewusst Bluetooth oder Lautsprecher tippst, gilt deine Wahl für dieses Gespräch.",
-                    checked = settings.allowManualOverridePerCall,
-                    onCheckedChange = onToggleAllowManualOverride
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                ToggleSettingRow(
-                    title = "Auch Kabel-Headsets überschreiben",
-                    subtitle = "Standardmäßig bleiben eingesteckte USB-C/Klinken-Headsets aktiv.",
-                    checked = settings.overrideWiredHeadset,
-                    onCheckedChange = onToggleOverrideWired
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                ToggleSettingRow(
-                    title = "Tastentöne im Wählfeld",
-                    subtitle = "Spielt beim Tippen auf Ziffern dezente DTMF-Töne ab.",
-                    checked = settings.dialpadTonesEnabled,
-                    onCheckedChange = onToggleDialpadTones
-                )
-            }
-        }
-
-        // 4. System Info Card
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-        ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Notrufe (110 / 112) werden von Android aus Sicherheitsgründen automatisch an die vorinstallierte System-Telefon-App übergeben. Die Audio-Erzwingung gilt für reguläre Mobilfunk-Anrufe.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
     }
 }
 
 @Composable
-private fun ToggleSettingRow(
+private fun SettingsSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun SettingsSwitchCard(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    shape: RoundedCornerShape
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onCheckedChange(!checked) }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

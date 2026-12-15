@@ -11,7 +11,9 @@ data class AudioSettings(
     val enforceOnBluetoothReconnect: Boolean = true,
     val allowManualOverridePerCall: Boolean = true,
     val overrideWiredHeadset: Boolean = false,
-    val dialpadTonesEnabled: Boolean = true
+    val dialpadTonesEnabled: Boolean = true,
+    val incomingCallGesture: IncomingCallGesture = IncomingCallGesture.HORIZONTAL_SWIPE,
+    val showContactsBottomTab: Boolean = false
 )
 
 object AudioPreferences {
@@ -21,6 +23,8 @@ object AudioPreferences {
     private const val KEY_ALLOW_MANUAL_OVERRIDE = "allow_manual_override"
     private const val KEY_OVERRIDE_WIRED = "override_wired"
     private const val KEY_DIALPAD_TONES = "dialpad_tones"
+    private const val KEY_INCOMING_GESTURE = "incoming_call_gesture"
+    private const val KEY_SHOW_CONTACTS_TAB = "show_contacts_bottom_tab"
 
     private var prefs: SharedPreferences? = null
 
@@ -39,19 +43,17 @@ object AudioPreferences {
             enforceOnBluetoothReconnect = sharedPrefs.getBoolean(KEY_ENFORCE_BT_RECONNECT, true),
             allowManualOverridePerCall = sharedPrefs.getBoolean(KEY_ALLOW_MANUAL_OVERRIDE, true),
             overrideWiredHeadset = sharedPrefs.getBoolean(KEY_OVERRIDE_WIRED, false),
-            dialpadTonesEnabled = sharedPrefs.getBoolean(KEY_DIALPAD_TONES, true)
+            dialpadTonesEnabled = sharedPrefs.getBoolean(KEY_DIALPAD_TONES, true),
+            incomingCallGesture = IncomingCallGesture.fromId(
+                sharedPrefs.getString(KEY_INCOMING_GESTURE, IncomingCallGesture.HORIZONTAL_SWIPE.id)
+            ),
+            showContactsBottomTab = sharedPrefs.getBoolean(KEY_SHOW_CONTACTS_TAB, false)
         )
     }
 
     fun setMode(mode: AudioEnforcementMode) {
         update { it.copy(mode = mode) }
         prefs?.edit()?.putString(KEY_MODE, mode.id)?.apply()
-    }
-
-    fun cycleMode(): AudioEnforcementMode {
-        val next = _settings.value.mode.next()
-        setMode(next)
-        return next
     }
 
     fun setEnforceOnBluetoothReconnect(enabled: Boolean) {
@@ -72,6 +74,16 @@ object AudioPreferences {
     fun setDialpadTonesEnabled(enabled: Boolean) {
         update { it.copy(dialpadTonesEnabled = enabled) }
         prefs?.edit()?.putBoolean(KEY_DIALPAD_TONES, enabled)?.apply()
+    }
+
+    fun setIncomingCallGesture(gesture: IncomingCallGesture) {
+        update { it.copy(incomingCallGesture = gesture) }
+        prefs?.edit()?.putString(KEY_INCOMING_GESTURE, gesture.id)?.apply()
+    }
+
+    fun setShowContactsBottomTab(enabled: Boolean) {
+        update { it.copy(showContactsBottomTab = enabled) }
+        prefs?.edit()?.putBoolean(KEY_SHOW_CONTACTS_TAB, enabled)?.apply()
     }
 
     private fun update(transform: (AudioSettings) -> AudioSettings) {
