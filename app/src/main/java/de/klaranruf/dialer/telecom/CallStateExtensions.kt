@@ -4,11 +4,15 @@ import android.os.Build
 import android.telecom.Call
 
 fun Call.compatState(): Int {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        details.state
-    } else {
-        @Suppress("DEPRECATION")
-        state
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            details?.state ?: Call.STATE_NEW
+        } else {
+            @Suppress("DEPRECATION")
+            state
+        }
+    } catch (_: Throwable) {
+        Call.STATE_NEW
     }
 }
 
