@@ -88,7 +88,7 @@ object DiagLog {
     fun formatFullReport(context: Context): String {
         val snap = captureSnapshot(context)
         return buildString {
-            appendLine("=== KlarAnruf Diagnose v2.1.0 ===")
+            appendLine("=== KlarAnruf Diagnose v2.1.1 ===")
             appendLine("Gerät: ${snap.deviceModel} (API ${snap.androidSdk})")
             appendLine("App-Paket: ${snap.packageName}")
             appendLine("ROLE_DIALER aktiv: ${snap.roleDialerHeld}")
