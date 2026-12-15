@@ -216,7 +216,6 @@ private fun PixelPhoneRoot(
     val callUiState by CallManager.uiState.collectAsStateWithLifecycle()
     val dialNumber by viewModel.dialNumber.collectAsStateWithLifecycle()
     val dialpadMatches by viewModel.dialpadMatches.collectAsStateWithLifecycle()
-    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val callLogs by viewModel.filteredCallLogs.collectAsStateWithLifecycle()
     val callLogFilter by viewModel.callLogFilter.collectAsStateWithLifecycle()
     val contacts by viewModel.filteredContacts.collectAsStateWithLifecycle()
@@ -423,7 +422,6 @@ private fun PixelPhoneRoot(
             ) {
                 when (activeSection) {
                     ActiveSection.HOME -> HomeScreen(
-                        favorites = favorites,
                         callLogs = callLogs,
                         searchContacts = contacts,
                         searchQuery = globalSearch,
@@ -436,8 +434,7 @@ private fun PixelPhoneRoot(
                             viewModel.setDialNumber(number)
                             activeSection = ActiveSection.KEYPAD
                         },
-                        onDeleteEntry = viewModel::deleteCallLogEntry,
-                        onOpenContacts = { activeSection = ActiveSection.CONTACTS }
+                        onDeleteEntry = viewModel::deleteCallLogEntry
                     )
 
                     ActiveSection.CONTACTS -> ContactsScreen(

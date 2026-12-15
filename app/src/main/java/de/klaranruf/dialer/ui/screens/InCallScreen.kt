@@ -34,13 +34,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dialpad
-import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreVert
@@ -58,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -72,9 +71,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -290,16 +292,7 @@ fun InCallScreen(
                                 uiState = uiState,
                                 onOpenKeypad = { showInCallKeypad = true },
                                 onToggleMute = onToggleMute,
-                                onSpeakerOrAudioClick = {
-                                    val hasExternalAudio = uiState.availableEndpoints.any {
-                                        it.kind == AudioEndpointKind.BLUETOOTH || it.kind == AudioEndpointKind.WIRED_HEADSET
-                                    }
-                                    if (hasExternalAudio) {
-                                        showAudioSheet = true
-                                    } else {
-                                        onToggleSpeaker()
-                                    }
-                                },
+                                onToggleSpeaker = onToggleSpeaker,
                                 onOpenMore = { showMoreSheet = true }
                             )
 
@@ -628,53 +621,47 @@ private fun PixelOngoingCallControlRow(
     uiState: InCallUiState,
     onOpenKeypad: () -> Unit,
     onToggleMute: () -> Unit,
-    onSpeakerOrAudioClick: () -> Unit,
+    onToggleSpeaker: () -> Unit,
     onOpenMore: () -> Unit
 ) {
-    val activeKind = uiState.activeEndpoint?.kind ?: AudioEndpointKind.EARPIECE
-    val isSpeaker = activeKind == AudioEndpointKind.SPEAKER
-    val isBluetooth = activeKind == AudioEndpointKind.BLUETOOTH
-    val isWired = activeKind == AudioEndpointKind.WIRED_HEADSET
+    val isSpeaker = uiState.activeEndpoint?.kind == AudioEndpointKind.SPEAKER
+    val baseDensity = LocalDensity.current
 
-    val audioIcon = when {
-        isBluetooth -> Icons.Rounded.BluetoothAudio
-        isWired -> Icons.Rounded.Headset
-        else -> Icons.Rounded.VolumeUp
-    }
-    val audioLabel = when {
-        isBluetooth -> "Bluetooth"
-        isWired -> "Headset"
-        else -> "Lautsprecher"
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly
+    CompositionLocalProvider(
+        LocalDensity provides Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale.coerceIn(0.95f, 1.1f)
+        )
     ) {
-        ExpressiveCallControlButton(
-            icon = Icons.Rounded.Dialpad,
-            label = "Tastenfeld",
-            selected = false,
-            onClick = onOpenKeypad
-        )
-        ExpressiveCallControlButton(
-            icon = if (uiState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-            label = "Stumm",
-            selected = uiState.isMuted,
-            onClick = onToggleMute
-        )
-        ExpressiveCallControlButton(
-            icon = audioIcon,
-            label = audioLabel,
-            selected = isSpeaker || isBluetooth,
-            onClick = onSpeakerOrAudioClick
-        )
-        ExpressiveCallControlButton(
-            icon = Icons.Rounded.MoreVert,
-            label = "Mehr",
-            selected = false,
-            onClick = onOpenMore
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            ExpressiveCallControlButton(
+                icon = Icons.Rounded.Dialpad,
+                label = "Tastenfeld",
+                selected = false,
+                onClick = onOpenKeypad
+            )
+            ExpressiveCallControlButton(
+                icon = if (uiState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                label = "Stumm",
+                selected = uiState.isMuted,
+                onClick = onToggleMute
+            )
+            ExpressiveCallControlButton(
+                icon = Icons.Rounded.VolumeUp,
+                label = "Lautsprecher",
+                selected = isSpeaker,
+                onClick = onToggleSpeaker
+            )
+            ExpressiveCallControlButton(
+                icon = Icons.Rounded.MoreVert,
+                label = "Mehr",
+                selected = false,
+                onClick = onOpenMore
+            )
+        }
     }
 }
 
@@ -758,12 +745,19 @@ private fun PixelInCallDtmfPanel(
     onClose: () -> Unit,
     onHangup: () -> Unit
 ) {
+    val baseDensity = LocalDensity.current
     val rows = listOf(
         listOf('1', '2', '3'),
         listOf('4', '5', '6'),
         listOf('7', '8', '9'),
         listOf('*', '0', '#')
     )
+    CompositionLocalProvider(
+        LocalDensity provides Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale.coerceIn(0.95f, 1.05f)
+        )
+    ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -795,7 +789,13 @@ private fun PixelInCallDtmfPanel(
                             Text(
                                 text = ch.toString(),
                                 color = Color.White,
-                                fontSize = 24.sp
+                                style = TextStyle(
+                                    fontSize = 24.sp,
+                                    lineHeight = 26.sp,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -835,6 +835,7 @@ private fun PixelInCallDtmfPanel(
                 Icon(Icons.Rounded.CallEnd, contentDescription = "Auflegen", modifier = Modifier.size(28.dp))
             }
         }
+    }
     }
 }
 

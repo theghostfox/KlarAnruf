@@ -53,6 +53,7 @@ class KlarInCallService : InCallService() {
 
     private var isMutedState: Boolean = false
     private var isManuallyOverriddenForCall: Boolean = false
+    private var perCallPhoneTarget: AudioEndpointKind? = null
     private var isEnforcingInFlight: Boolean = false
     private var enforcingStartedAtMs: Long = 0L
 
@@ -102,6 +103,7 @@ class KlarInCallService : InCallService() {
 
             if (trackedCalls.isEmpty()) {
                 isManuallyOverriddenForCall = false
+                perCallPhoneTarget = null
             }
 
             val callId = "call_${idCounter.getAndIncrement()}"
@@ -151,6 +153,7 @@ class KlarInCallService : InCallService() {
             if (trackedCalls.isEmpty()) {
                 cancelScheduledEnforcements()
                 isManuallyOverriddenForCall = false
+                perCallPhoneTarget = null
                 isMutedState = false
                 currentCallEndpointApi34 = null
                 clearCallNotification()
@@ -323,25 +326,41 @@ class KlarInCallService : InCallService() {
 
     fun toggleSpeakerQuick() {
         runSafely("toggleSpeakerQuick") {
-            val endpoints = buildEndpointOptions()
-            val current = endpoints.firstOrNull { it.isSelected }
-            val targetKind = if (current?.kind == AudioEndpointKind.SPEAKER) {
+            val currentKind = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                safeCurrentCallEndpoint()?.let { mapEndpointKind(it.endpointType) }
+            } else {
+                @Suppress("DEPRECATION")
+                when (legacyAudioState?.route) {
+                    CallAudioState.ROUTE_SPEAKER -> AudioEndpointKind.SPEAKER
+                    CallAudioState.ROUTE_EARPIECE -> AudioEndpointKind.EARPIECE
+                    else -> null
+                }
+            }
+            val targetKind = if (currentKind == AudioEndpointKind.SPEAKER) {
                 AudioEndpointKind.EARPIECE
             } else {
                 AudioEndpointKind.SPEAKER
             }
-            val targetOption = endpoints.firstOrNull { it.kind == targetKind }
-            if (targetOption != null) {
-                selectAudioEndpointManually(targetOption)
-            }
+
+            DiagLog.log(this, "toggleSpeakerQuick(): $currentKind -> $targetKind")
+            perCallPhoneTarget = targetKind
+            isManuallyOverriddenForCall = false
+            scheduleAudioEnforcementBurst("speaker_toggle_$targetKind")
+            publishStateAndNotification()
         }
     }
 
     fun selectAudioEndpointManually(option: AudioEndpointOption) {
         runSafely("selectAudioEndpointManually") {
-            DiagLog.log(this, "selectAudioEndpointManually(${option.displayName})")
-            if (AudioPreferences.current.allowManualOverridePerCall) {
-                isManuallyOverriddenForCall = true
+            DiagLog.log(this, "selectAudioEndpointManually(${option.displayName}, kind=${option.kind})")
+            if (option.kind == AudioEndpointKind.EARPIECE || option.kind == AudioEndpointKind.SPEAKER) {
+                perCallPhoneTarget = option.kind
+                isManuallyOverriddenForCall = false
+            } else {
+                perCallPhoneTarget = null
+                if (AudioPreferences.current.allowManualOverridePerCall) {
+                    isManuallyOverriddenForCall = true
+                }
             }
             cancelScheduledEnforcements()
 
@@ -422,6 +441,7 @@ class KlarInCallService : InCallService() {
     }
 
     private fun desiredPhoneEndpointKind(): AudioEndpointKind? {
+        perCallPhoneTarget?.let { return it }
         return when (AudioPreferences.current.mode) {
             AudioEnforcementMode.SYSTEM_DEFAULT -> null
             AudioEnforcementMode.FORCE_EARPIECE -> AudioEndpointKind.EARPIECE
