@@ -14,7 +14,8 @@ data class AudioSettings(
     val overrideWiredHeadset: Boolean = false,
     val dialpadTonesEnabled: Boolean = true,
     val incomingCallGesture: IncomingCallGesture = IncomingCallGesture.HORIZONTAL_SWIPE,
-    val showContactsBottomTab: Boolean = false
+    val showContactsBottomTab: Boolean = false,
+    val showFavoritesBar: Boolean = true
 )
 
 object AudioPreferences {
@@ -26,6 +27,7 @@ object AudioPreferences {
     private const val KEY_DIALPAD_TONES = "dialpad_tones"
     private const val KEY_INCOMING_GESTURE = "incoming_call_gesture"
     private const val KEY_SHOW_CONTACTS_TAB = "show_contacts_bottom_tab"
+    private const val KEY_SHOW_FAVORITES_BAR = "show_favorites_bar"
 
     private var prefs: SharedPreferences? = null
 
@@ -48,7 +50,8 @@ object AudioPreferences {
             incomingCallGesture = IncomingCallGesture.fromId(
                 sharedPrefs.getString(KEY_INCOMING_GESTURE, IncomingCallGesture.HORIZONTAL_SWIPE.id)
             ),
-            showContactsBottomTab = sharedPrefs.getBoolean(KEY_SHOW_CONTACTS_TAB, false)
+            showContactsBottomTab = sharedPrefs.getBoolean(KEY_SHOW_CONTACTS_TAB, false),
+            showFavoritesBar = sharedPrefs.getBoolean(KEY_SHOW_FAVORITES_BAR, true)
         )
     }
 
@@ -85,6 +88,11 @@ object AudioPreferences {
     fun setShowContactsBottomTab(enabled: Boolean) {
         update { it.copy(showContactsBottomTab = enabled) }
         prefs?.edit()?.putBoolean(KEY_SHOW_CONTACTS_TAB, enabled)?.apply()
+    }
+
+    fun setShowFavoritesBar(enabled: Boolean) {
+        update { it.copy(showFavoritesBar = enabled) }
+        prefs?.edit()?.putBoolean(KEY_SHOW_FAVORITES_BAR, enabled)?.apply()
     }
 
     private fun update(transform: (AudioSettings) -> AudioSettings) {

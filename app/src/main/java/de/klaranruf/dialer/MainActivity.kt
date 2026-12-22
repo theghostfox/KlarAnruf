@@ -272,6 +272,7 @@ private fun PixelPhoneRoot(
             onToggleBluetoothReconnect = AudioPreferences::setEnforceOnBluetoothReconnect,
             onToggleAllowManualOverride = AudioPreferences::setAllowManualOverridePerCall,
             onToggleOverrideWired = AudioPreferences::setOverrideWiredHeadset,
+            onToggleShowFavoritesBar = AudioPreferences::setShowFavoritesBar,
             onToggleShowContactsTab = AudioPreferences::setShowContactsBottomTab,
             onToggleDialpadTones = AudioPreferences::setDialpadTonesEnabled,
             onRefreshDiag = {
@@ -454,7 +455,7 @@ private fun PixelPhoneRoot(
                 when (activeSection) {
                     ActiveSection.HOME -> HomeScreen(
                         callLogs = callLogs,
-                        favorites = favorites,
+                        favorites = if (audioSettings.showFavoritesBar) favorites else emptyList(),
                         canBlockNumbers = isDefaultDialer,
                         searchContacts = contacts,
                         searchQuery = globalSearch,

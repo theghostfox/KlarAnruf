@@ -71,6 +71,7 @@ fun SettingsScreen(
     onToggleBluetoothReconnect: (Boolean) -> Unit,
     onToggleAllowManualOverride: (Boolean) -> Unit,
     onToggleOverrideWired: (Boolean) -> Unit,
+    onToggleShowFavoritesBar: (Boolean) -> Unit,
     onToggleShowContactsTab: (Boolean) -> Unit,
     onToggleDialpadTones: (Boolean) -> Unit,
     onRefreshDiag: () -> Unit,
@@ -261,18 +262,25 @@ fun SettingsScreen(
             // Section 4: Display & Sounds
             SettingsSectionLabel("Darstellung & Töne")
             SettingsSwitchCard(
+                title = "Favoriten-Leiste",
+                subtitle = "Zeigt deine Favoriten oben auf der Startseite. Ein Tipp ruft direkt an.",
+                checked = settings.showFavoritesBar,
+                onCheckedChange = onToggleShowFavoritesBar,
+                shape = groupedCardShape(0, 3)
+            )
+            SettingsSwitchCard(
                 title = "Kontakte-Tab in unterer Leiste",
                 subtitle = "Zeigt „Kontakte“ zusätzlich direkt in der unteren Navigationsleiste an (sonst im Menü ≡).",
                 checked = settings.showContactsBottomTab,
                 onCheckedChange = onToggleShowContactsTab,
-                shape = groupedCardShape(0, 2)
+                shape = groupedCardShape(1, 3)
             )
             SettingsSwitchCard(
                 title = "Tastentöne im Wählfeld",
                 subtitle = "Spielt beim Tippen auf Ziffern dezente DTMF-Töne ab.",
                 checked = settings.dialpadTonesEnabled,
                 onCheckedChange = onToggleDialpadTones,
-                shape = groupedCardShape(1, 2)
+                shape = groupedCardShape(2, 3)
             )
 
             SettingsSectionLabel("Blockierte Nummern")
