@@ -1,5 +1,6 @@
 package de.klaranruf.dialer.telecom
 
+import android.telecom.PhoneAccountHandle
 import de.klaranruf.dialer.audio.AudioEndpointOption
 import de.klaranruf.dialer.audio.AudioPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,14 @@ object CallManager {
 
     fun rejectOrHangup(callId: String? = null) {
         service?.rejectOrHangup(callId)
+    }
+
+    fun rejectWithMessage(callId: String, message: String) {
+        service?.rejectWithMessage(callId, message)
+    }
+
+    fun selectPhoneAccount(callId: String, handle: PhoneAccountHandle) {
+        service?.selectPhoneAccount(callId, handle)
     }
 
     fun toggleHold(callId: String? = null) {

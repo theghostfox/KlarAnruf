@@ -13,6 +13,9 @@ import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
 import android.telecom.CallEndpointException
 import android.telecom.InCallService
+import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -24,13 +27,13 @@ import de.klaranruf.dialer.audio.AudioEnforcementMode
 import de.klaranruf.dialer.audio.AudioPreferences
 import de.klaranruf.dialer.data.CallerInfo
 import de.klaranruf.dialer.data.PhoneRepository
+import java.util.IdentityHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.util.IdentityHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 class KlarInCallService : InCallService() {
 
@@ -171,13 +174,9 @@ class KlarInCallService : InCallService() {
             val epName = safeEndpointName(callEndpoint)
             DiagLog.log(this, "onCallEndpointChanged(type=${callEndpoint.endpointType}, name=$epName)")
 
-            val settings = AudioPreferences.current
-            val isExternalWireless = callEndpoint.endpointType == CallEndpoint.TYPE_BLUETOOTH ||
-                callEndpoint.endpointType == CallEndpoint.TYPE_STREAMING ||
-                callEndpoint.endpointType == CallEndpoint.TYPE_UNKNOWN
             val shouldReEnforce = trackedCalls.isNotEmpty() &&
                 !hasOnlyRingingCalls() &&
-                (!isExternalWireless || settings.enforceOnBluetoothReconnect)
+                mayReEnforce(isExternalWireless(callEndpoint))
 
             if (shouldReEnforce) {
                 enforceAudioPolicyIfNeeded("endpoint_changed_${callEndpoint.endpointType}")
@@ -193,7 +192,9 @@ class KlarInCallService : InCallService() {
             availableCallEndpointsApi34 = availableEndpoints
             val summary = availableEndpoints.joinToString(",") { "${it.endpointType}:${safeEndpointName(it)}" }
             DiagLog.log(this, "onAvailableCallEndpointsChanged([$summary])")
-            if (trackedCalls.isNotEmpty() && !hasOnlyRingingCalls()) {
+            if (trackedCalls.isNotEmpty() && !hasOnlyRingingCalls() &&
+                mayReEnforce(safeCurrentCallEndpoint()?.let { isExternalWireless(it) } == true)
+            ) {
                 enforceAudioPolicyIfNeeded("available_endpoints_changed")
             }
             publishStateAndNotification()
@@ -216,7 +217,9 @@ class KlarInCallService : InCallService() {
             legacyAudioState = audioState
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 isMutedState = audioState.isMuted
-                if (trackedCalls.isNotEmpty() && !hasOnlyRingingCalls()) {
+                if (trackedCalls.isNotEmpty() && !hasOnlyRingingCalls() &&
+                    mayReEnforce(audioState.route == CallAudioState.ROUTE_BLUETOOTH)
+                ) {
                     enforceAudioPolicyLegacy(audioState)
                 }
                 publishStateAndNotification()
@@ -239,6 +242,16 @@ class KlarInCallService : InCallService() {
             null
         }
     }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun isExternalWireless(ep: CallEndpoint): Boolean =
+        ep.endpointType == CallEndpoint.TYPE_BLUETOOTH ||
+            ep.endpointType == CallEndpoint.TYPE_STREAMING ||
+            ep.endpointType == CallEndpoint.TYPE_UNKNOWN
+
+    /** Wechsel auf Bluetooth im laufenden Gespräch wird nur bei aktivem Schalter zurückgenommen. */
+    private fun mayReEnforce(isOnExternalWireless: Boolean): Boolean =
+        !isOnExternalWireless || AudioPreferences.current.enforceOnBluetoothReconnect
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun safeEndpointName(ep: CallEndpoint): String {
@@ -283,7 +296,7 @@ class KlarInCallService : InCallService() {
 
     fun rejectOrHangup(callId: String?) {
         runSafely("rejectOrHangup") {
-            val target = findCall(callId) ?: selectPrimaryCall() ?: return
+            val target = resolveTarget(callId) ?: return
             if (target.compatState().isRingingState()) {
                 target.reject(false, null)
             } else {
@@ -292,9 +305,22 @@ class KlarInCallService : InCallService() {
         }
     }
 
+    fun rejectWithMessage(callId: String, message: String) {
+        runSafely("rejectWithMessage") {
+            val target = findCall(callId)?.takeIf { it.compatState().isRingingState() } ?: return
+            target.reject(true, message)
+        }
+    }
+
+    fun selectPhoneAccount(callId: String, handle: PhoneAccountHandle) {
+        runSafely("selectPhoneAccount") {
+            findCall(callId)?.phoneAccountSelected(handle, false)
+        }
+    }
+
     fun toggleHold(callId: String?) {
         runSafely("toggleHold") {
-            val target = findCall(callId) ?: selectPrimaryCall() ?: return
+            val target = resolveTarget(callId) ?: return
             if (target.compatState() == Call.STATE_HOLDING) {
                 target.unhold()
             } else if (target.compatState() == Call.STATE_ACTIVE) {
@@ -577,6 +603,7 @@ class KlarInCallService : InCallService() {
             val resolved = resolvedCallerInfo[call]
             val name = resolved?.displayName?.takeIf { it.isNotBlank() }
                 ?: call.details?.callerDisplayName?.takeIf { it.isNotBlank() }
+                ?: "Mailbox".takeIf { call.details?.handle?.scheme == PhoneAccount.SCHEME_VOICEMAIL }
                 ?: number.ifBlank { "Unbekannte Nummer" }
             val capabilities = call.details?.callCapabilities ?: 0
             val canHold = (capabilities and Call.Details.CAPABILITY_HOLD) != 0 ||
@@ -592,14 +619,17 @@ class KlarInCallService : InCallService() {
                 connectTimeMillis = call.details?.connectTimeMillis ?: 0L,
                 canHold = canHold,
                 isHolding = state == Call.STATE_HOLDING,
-                isIncoming = state.isRingingState()
+                isIncoming = state.isRingingState(),
+                canRespondViaText = (capabilities and Call.Details.CAPABILITY_RESPOND_VIA_TEXT) != 0,
+                phoneAccountOptions = if (state == Call.STATE_SELECT_PHONE_ACCOUNT) {
+                    loadPhoneAccountOptions()
+                } else {
+                    emptyList()
+                }
             )
         }
 
-        val primary = items.firstOrNull { it.isIncoming }
-            ?: items.firstOrNull { it.state == Call.STATE_ACTIVE }
-            ?: items.firstOrNull { it.state == Call.STATE_DIALING || it.state == Call.STATE_CONNECTING }
-            ?: items.firstOrNull()
+        val primary = items.minByOrNull { it.state.foregroundPriority() }
         val secondary = items.firstOrNull { it.id != primary?.id }
 
         val endpoints = buildEndpointOptions()
@@ -786,10 +816,26 @@ class KlarInCallService : InCallService() {
         return trackedCalls.firstOrNull { callIds[it] == callId }
     }
 
-    private fun selectPrimaryCall(): Call? {
-        return trackedCalls.firstOrNull { it.compatState().isRingingState() }
-            ?: trackedCalls.firstOrNull { it.compatState() == Call.STATE_ACTIVE }
-            ?: trackedCalls.firstOrNull()
+    private fun selectPrimaryCall(): Call? =
+        trackedCalls.minByOrNull { it.compatState().foregroundPriority() }
+
+    /**
+     * Ohne ID (Benachrichtigung) gilt der Vordergrund-Anruf. Ist ein ausdrücklich gemeinter Anruf schon
+     * beendet, passiert nichts – auf keinen Fall darf ersatzweise ein anderes Gespräch getroffen werden.
+     */
+    private fun resolveTarget(callId: String?): Call? =
+        if (callId == null) selectPrimaryCall() else findCall(callId)
+
+    @SuppressLint("MissingPermission")
+    private fun loadPhoneAccountOptions(): List<PhoneAccountOption> = runCatching {
+        val telecomManager = getSystemService(TelecomManager::class.java)
+        telecomManager.callCapablePhoneAccounts.mapIndexed { index, handle ->
+            val label = telecomManager.getPhoneAccount(handle)?.label?.toString()
+            PhoneAccountOption(handle, label?.takeIf { it.isNotBlank() } ?: "SIM ${index + 1}")
+        }
+    }.getOrElse { e ->
+        DiagLog.log(this, "SIM-Liste nicht lesbar: ${e.javaClass.simpleName}")
+        emptyList()
     }
 
     private fun hasOnlyRingingCalls(): Boolean {

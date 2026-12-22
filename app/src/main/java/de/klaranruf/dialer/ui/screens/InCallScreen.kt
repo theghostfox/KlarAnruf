@@ -1,6 +1,7 @@
 package de.klaranruf.dialer.ui.screens
 
 import android.telecom.Call
+import android.telecom.PhoneAccountHandle
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -31,8 +32,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
@@ -44,8 +47,10 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SwapCalls
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -85,12 +91,13 @@ import de.klaranruf.dialer.audio.AudioEndpointOption
 import de.klaranruf.dialer.audio.IncomingCallGesture
 import de.klaranruf.dialer.telecom.CallItemUi
 import de.klaranruf.dialer.telecom.InCallUiState
+import de.klaranruf.dialer.telecom.PhoneAccountOption
 import de.klaranruf.dialer.ui.components.ContactAvatar
 import de.klaranruf.dialer.ui.components.ExpressiveScallopShape
 import de.klaranruf.dialer.ui.components.endpointIconFor
-import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private val PixelCallCanvas = Color(0xFF111318)
 private val PixelCallSheet = Color(0xFF1D2026)
@@ -105,6 +112,8 @@ fun InCallScreen(
     incomingGesture: IncomingCallGesture,
     onAnswer: () -> Unit,
     onHangup: () -> Unit,
+    onRejectWithMessage: (String) -> Unit,
+    onSelectPhoneAccount: (PhoneAccountHandle) -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onToggleHold: () -> Unit,
@@ -115,6 +124,8 @@ fun InCallScreen(
     val primary = uiState.primaryCall
     var showAudioSheet by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    // An die Anruf-ID gebunden, damit die Auswahl nicht beim nächsten Anrufer offen bleibt
+    var showMessageDialog by remember(primary?.id) { mutableStateOf(false) }
     var showInCallKeypad by remember { mutableStateOf(false) }
     var dtmfBuffer by remember { mutableStateOf("") }
 
@@ -241,7 +252,20 @@ fun InCallScreen(
             }
 
             // Bottom Controls Area
-            if (primary.isIncoming) {
+            if (primary.state == Call.STATE_SELECT_PHONE_ACCOUNT) {
+                PhoneAccountPicker(
+                    options = primary.phoneAccountOptions,
+                    onSelect = onSelectPhoneAccount,
+                    onCancel = onHangup
+                )
+            } else if (primary.isIncoming) {
+                if (primary.canRespondViaText) {
+                    TextButton(onClick = { showMessageDialog = true }) {
+                        Icon(Icons.Rounded.Sms, contentDescription = null, tint = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Mit Nachricht ablehnen", color = Color.White)
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -321,6 +345,31 @@ fun InCallScreen(
                     }
                 }
             }
+        }
+
+        if (showMessageDialog && primary.isIncoming) {
+            AlertDialog(
+                onDismissRequest = { showMessageDialog = false },
+                title = { Text("Mit Nachricht ablehnen") },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        RejectMessages.forEach { message ->
+                            TextButton(
+                                onClick = {
+                                    showMessageDialog = false
+                                    onRejectWithMessage(message)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(message)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showMessageDialog = false }) { Text("Abbrechen") }
+                }
+            )
         }
 
         // Audio Source Selection Sheet (clean Google Phone style)
@@ -446,6 +495,60 @@ fun InCallScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                 }
             }
+        }
+    }
+}
+
+private val RejectMessages = listOf(
+    "Ich kann gerade nicht sprechen. Worum geht es?",
+    "Ich rufe gleich zurück.",
+    "Ich melde mich später.",
+    "Ich bin gerade unterwegs."
+)
+
+@Composable
+private fun PhoneAccountPicker(
+    options: List<PhoneAccountOption>,
+    onSelect: (PhoneAccountHandle) -> Unit,
+    onCancel: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = if (options.isEmpty()) "Keine SIM-Karte verfügbar" else "Mit welcher SIM anrufen?",
+            color = Color.White,
+            style = MaterialTheme.typography.titleMedium
+        )
+        options.forEach { option ->
+            Button(
+                onClick = { onSelect(option.handle) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PixelCallTileDefault,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+            ) {
+                Text(option.label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            }
+        }
+        Button(
+            onClick = onCancel,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = PixelEndCallRed,
+                contentColor = Color.White
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+        ) {
+            Text("Abbrechen", style = MaterialTheme.typography.titleMedium)
         }
     }
 }

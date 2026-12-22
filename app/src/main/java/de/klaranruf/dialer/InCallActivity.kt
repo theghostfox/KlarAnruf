@@ -4,11 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Bundle
 import android.os.PowerManager
+import android.telecom.Call
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -18,6 +18,9 @@ import de.klaranruf.dialer.telecom.CallManager
 import de.klaranruf.dialer.ui.screens.InCallScreen
 import de.klaranruf.dialer.ui.theme.KlarAnrufTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class InCallActivity : ComponentActivity() {
@@ -33,38 +36,27 @@ class InCallActivity : ComponentActivity() {
         AudioPreferences.init(this)
 
         initProximityWakeLock()
+        observeCallsForScreenState()
 
         setContent {
             KlarAnrufTheme(darkTheme = true) {
                 val uiState by CallManager.uiState.collectAsStateWithLifecycle()
                 val audioSettings by AudioPreferences.settings.collectAsStateWithLifecycle()
 
-                // Proximity sensor turns screen off near ear ONLY while using Earpiece
-                LaunchedEffect(uiState.hasActiveCalls, uiState.activeEndpoint?.kind, uiState.primaryCall?.isIncoming) {
-                    val useProximity = uiState.hasActiveCalls &&
-                        uiState.primaryCall?.isIncoming == false &&
-                        (uiState.activeEndpoint?.kind == null || uiState.activeEndpoint?.kind == AudioEndpointKind.EARPIECE)
-                    updateProximityLock(useProximity)
-                }
-
-                // Close call screen cleanly once all calls have ended
-                LaunchedEffect(uiState.hasActiveCalls) {
-                    if (!uiState.hasActiveCalls) {
-                        delay(550L)
-                        if (!CallManager.uiState.value.hasActiveCalls) {
-                            finishAndRemoveTask()
-                        }
-                    }
-                }
-
                 InCallScreen(
                     uiState = uiState,
                     incomingGesture = audioSettings.incomingCallGesture,
                     onAnswer = { CallManager.answerIncomingCall() },
-                    onHangup = { CallManager.rejectOrHangup() },
+                    onHangup = { CallManager.rejectOrHangup(uiState.primaryCall?.id) },
+                    onRejectWithMessage = { message ->
+                        uiState.primaryCall?.let { CallManager.rejectWithMessage(it.id, message) }
+                    },
+                    onSelectPhoneAccount = { handle ->
+                        uiState.primaryCall?.let { CallManager.selectPhoneAccount(it.id, handle) }
+                    },
                     onToggleMute = { CallManager.toggleMute() },
                     onToggleSpeaker = { CallManager.toggleSpeakerQuick() },
-                    onToggleHold = { CallManager.toggleHold() },
+                    onToggleHold = { CallManager.toggleHold(uiState.primaryCall?.id) },
                     onSwapCalls = { CallManager.swapCalls() },
                     onSelectEndpoint = { option -> CallManager.selectAudioEndpoint(option) },
                     onSendDtmf = { digit ->
@@ -82,6 +74,35 @@ class InCallActivity : ComponentActivity() {
     override fun onDestroy() {
         releaseProximityLock()
         super.onDestroy()
+    }
+
+    /**
+     * Läuft bewusst in lifecycleScope statt in Compose: Effekte und collectAsStateWithLifecycle pausieren
+     * im Hintergrund. Endet das Gespräch dort, bliebe sonst der Näherungssensor-Lock aktiv und das Display
+     * würde auch nach dem Anruf bei jedem Verdecken schwarz.
+     */
+    private fun observeCallsForScreenState() {
+        lifecycleScope.launch {
+            CallManager.uiState.collect { state ->
+                val endpointKind = state.activeEndpoint?.kind
+                // Proximity sensor turns screen off near ear ONLY while using Earpiece
+                updateProximityLock(
+                    state.hasActiveCalls &&
+                        state.primaryCall?.isIncoming == false &&
+                        state.primaryCall.state != Call.STATE_SELECT_PHONE_ACCOUNT &&
+                        (endpointKind == null || endpointKind == AudioEndpointKind.EARPIECE)
+                )
+            }
+        }
+        lifecycleScope.launch {
+            // Close call screen cleanly once all calls have ended
+            CallManager.uiState.map { it.hasActiveCalls }.distinctUntilChanged().collectLatest { hasCalls ->
+                if (!hasCalls) {
+                    delay(550L)
+                    finishAndRemoveTask()
+                }
+            }
+        }
     }
 
     private fun initProximityWakeLock() {

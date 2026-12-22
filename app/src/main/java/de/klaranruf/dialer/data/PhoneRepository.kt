@@ -2,14 +2,18 @@ package de.klaranruf.dialer.data
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.BlockedNumberContract
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.telecom.PhoneAccount
 import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import de.klaranruf.dialer.telecom.DiagLog
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +57,47 @@ object PhoneRepository {
             DiagLog.log(context, "placeCall() Exception: ${e.javaClass.simpleName}: ${e.message}")
                 // Ignore if no dialer handles tel:
             }
+            false
+        }
+    }
+
+    /** Ruft die Mailbox an. Liefert false, wenn auf der SIM keine Mailbox-Nummer hinterlegt ist. */
+    @SuppressLint("MissingPermission")
+    fun callVoicemail(context: Context): Boolean = try {
+        val telecomManager = context.getSystemService(TelecomManager::class.java)
+        val account = telecomManager.getDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL)
+        val number = if (account != null) {
+            telecomManager.getVoiceMailNumber(account)
+        } else {
+            context.getSystemService(TelephonyManager::class.java).voiceMailNumber
+        }
+        if (number.isNullOrBlank()) {
+            false
+        } else {
+            telecomManager.placeCall(Uri.fromParts(PhoneAccount.SCHEME_VOICEMAIL, "", null), Bundle())
+            true
+        }
+    } catch (e: Exception) {
+        DiagLog.log(context, "callVoicemail() Exception: ${e.javaClass.simpleName}: ${e.message}")
+        false
+    }
+
+    /** Entfernt die System-Benachrichtigung „Verpasster Anruf“ und markiert die Einträge als gelesen. */
+    @SuppressLint("MissingPermission")
+    fun markMissedCallsSeen(context: Context) {
+        runCatching { context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification() }
+    }
+
+    /** Systemweite Sperrliste; nur die Standard-Telefon-App darf sie ändern. */
+    suspend fun blockNumber(context: Context, number: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (!BlockedNumberContract.canCurrentUserBlockNumbers(context)) return@withContext false
+            val values = ContentValues().apply {
+                put(BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number)
+            }
+            context.contentResolver.insert(BlockedNumberContract.BlockedNumbers.CONTENT_URI, values) != null
+        } catch (e: Exception) {
+            DiagLog.log(context, "blockNumber() Exception: ${e.javaClass.simpleName}: ${e.message}")
             false
         }
     }
@@ -178,7 +223,8 @@ object PhoneRepository {
             ContactsContract.CommonDataKinds.Phone.TYPE,
             ContactsContract.CommonDataKinds.Phone.LABEL,
             ContactsContract.CommonDataKinds.Phone.STARRED,
-            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
+            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
+            ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY
         )
         try {
             context.contentResolver.query(
@@ -195,6 +241,7 @@ object PhoneRepository {
                 val labelIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.LABEL)
                 val starredIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.STARRED)
                 val photoIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI)
+                val defaultIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY)
 
                 while (cursor.moveToNext()) {
                     val contactId = cursor.getLong(idIdx)
@@ -220,7 +267,8 @@ object PhoneRepository {
                             normalizedNumber = normalized,
                             label = label,
                             isStarred = cursor.getInt(starredIdx) == 1,
-                            photoUri = if (photoIdx >= 0) cursor.getString(photoIdx) else null
+                            photoUri = if (photoIdx >= 0) cursor.getString(photoIdx) else null,
+                            isDefaultNumber = cursor.getInt(defaultIdx) == 1
                         )
                     )
                 }

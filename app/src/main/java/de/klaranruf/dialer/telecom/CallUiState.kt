@@ -1,5 +1,6 @@
 package de.klaranruf.dialer.telecom
 
+import android.telecom.PhoneAccountHandle
 import de.klaranruf.dialer.audio.AudioEndpointOption
 import de.klaranruf.dialer.audio.AudioEnforcementMode
 
@@ -13,7 +14,15 @@ data class CallItemUi(
     val connectTimeMillis: Long,
     val canHold: Boolean,
     val isHolding: Boolean,
-    val isIncoming: Boolean
+    val isIncoming: Boolean,
+    val canRespondViaText: Boolean = false,
+    val phoneAccountOptions: List<PhoneAccountOption> = emptyList()
+)
+
+/** Auswählbare SIM, wenn Android vor dem Wählen nach der SIM-Karte fragt. */
+data class PhoneAccountOption(
+    val handle: PhoneAccountHandle,
+    val label: String
 )
 
 data class InCallUiState(

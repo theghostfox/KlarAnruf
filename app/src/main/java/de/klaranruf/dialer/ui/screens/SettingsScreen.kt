@@ -74,7 +74,8 @@ fun SettingsScreen(
     onToggleShowContactsTab: (Boolean) -> Unit,
     onToggleDialpadTones: (Boolean) -> Unit,
     onRefreshDiag: () -> Unit,
-    onClearDiag: () -> Unit
+    onClearDiag: () -> Unit,
+    onManageBlockedNumbers: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -273,6 +274,27 @@ fun SettingsScreen(
                 onCheckedChange = onToggleDialpadTones,
                 shape = groupedCardShape(1, 2)
             )
+
+            SettingsSectionLabel("Blockierte Nummern")
+            Surface(
+                onClick = onManageBlockedNumbers,
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Text(
+                        text = "Sperrliste verwalten",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Gesperrte Nummern ansehen, hinzufügen oder wieder freigeben.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
             // Section 5: Built-in Live Telecom Diagnostics
             SettingsSectionLabel("Diagnose (Telecom & Audio-Routing)")

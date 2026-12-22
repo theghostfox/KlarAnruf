@@ -31,6 +31,20 @@ fun Int.toGermanCallStateLabel(): String = when (this) {
     else -> "Anruf"
 }
 
+/**
+ * Rangfolge, welcher Anruf bei mehreren Gesprächen im Vordergrund steht (kleiner = wichtiger).
+ * Anzeige und Aktionen müssen dieselbe Rangfolge nutzen, sonst legt „Auflegen“ den falschen Anruf auf.
+ */
+fun Int.foregroundPriority(): Int = when (this) {
+    Call.STATE_RINGING, Call.STATE_SIMULATED_RINGING -> 0
+    Call.STATE_SELECT_PHONE_ACCOUNT -> 1
+    Call.STATE_DIALING, Call.STATE_CONNECTING -> 2
+    Call.STATE_ACTIVE -> 3
+    Call.STATE_HOLDING -> 4
+    Call.STATE_DISCONNECTING, Call.STATE_DISCONNECTED -> 6
+    else -> 5
+}
+
 fun Int.isRingingState(): Boolean {
     return this == Call.STATE_RINGING || this == Call.STATE_SIMULATED_RINGING
 }

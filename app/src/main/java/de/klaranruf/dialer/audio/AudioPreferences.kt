@@ -2,6 +2,7 @@ package de.klaranruf.dialer.audio
 
 import android.content.Context
 import android.content.SharedPreferences
+import de.klaranruf.dialer.data.bootSafePreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +37,7 @@ object AudioPreferences {
 
     fun init(context: Context) {
         if (prefs != null) return
-        val sharedPrefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val sharedPrefs = context.bootSafePreferences(PREFS_NAME)
         prefs = sharedPrefs
         _settings.value = AudioSettings(
             mode = AudioEnforcementMode.fromId(sharedPrefs.getString(KEY_MODE, AudioEnforcementMode.FORCE_EARPIECE.id)),

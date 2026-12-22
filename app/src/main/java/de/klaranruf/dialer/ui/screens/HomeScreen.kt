@@ -2,10 +2,13 @@ package de.klaranruf.dialer.ui.screens
 
 import android.provider.CallLog
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,16 +19,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallMade
 import androidx.compose.material.icons.rounded.CallMissed
 import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -43,12 +51,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.klaranruf.dialer.data.CallLogEntry
 import de.klaranruf.dialer.data.ContactEntry
+import de.klaranruf.dialer.data.FavoriteContact
 import de.klaranruf.dialer.ui.components.ContactAvatar
 import de.klaranruf.dialer.ui.components.groupedCardShape
 import de.klaranruf.dialer.ui.viewmodel.CallLogFilter
@@ -65,6 +75,8 @@ private data class CallLogSection(
 @Composable
 fun HomeScreen(
     callLogs: List<CallLogEntry>,
+    favorites: List<FavoriteContact>,
+    canBlockNumbers: Boolean,
     searchContacts: List<ContactEntry>,
     searchQuery: String,
     selectedFilter: CallLogFilter,
@@ -73,7 +85,8 @@ fun HomeScreen(
     onRequestPermissions: () -> Unit,
     onCall: (String) -> Unit,
     onOpenInDialpad: (String) -> Unit,
-    onDeleteEntry: (Long) -> Unit
+    onDeleteEntry: (Long) -> Unit,
+    onBlockNumber: (String) -> Unit
 ) {
     var expandedEntryId by remember { mutableStateOf<Long?>(null) }
 
@@ -158,7 +171,8 @@ fun HomeScreen(
                         },
                         onCall = { if (entry.number.isNotBlank()) onCall(entry.number) },
                         onOpenInDialpad = { if (entry.number.isNotBlank()) onOpenInDialpad(entry.number) },
-                        onDelete = { onDeleteEntry(entry.id) }
+                        onDelete = { onDeleteEntry(entry.id) },
+                        onBlock = { onBlockNumber(entry.number) }.takeIf { canBlockNumbers && entry.number.isNotBlank() }
                     )
                 }
             }
@@ -189,6 +203,12 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 20.dp)
     ) {
+        if (favorites.isNotEmpty()) {
+            item(key = "favorites") {
+                FavoritesCarousel(favorites = favorites, onCall = onCall)
+            }
+        }
+
         // Material 3 Expressive filled filter chips (Alle, Verpasst, Kontakte)
         item(key = "filter_chips") {
             Row(
@@ -293,7 +313,8 @@ fun HomeScreen(
                         },
                         onCall = { if (entry.number.isNotBlank()) onCall(entry.number) },
                         onOpenInDialpad = { if (entry.number.isNotBlank()) onOpenInDialpad(entry.number) },
-                        onDelete = { onDeleteEntry(entry.id) }
+                        onDelete = { onDeleteEntry(entry.id) },
+                        onBlock = { onBlockNumber(entry.number) }.takeIf { canBlockNumbers && entry.number.isNotBlank() }
                     )
                 }
             }
@@ -302,6 +323,67 @@ fun HomeScreen(
 }
 
 @Composable
+private fun FavoritesCarousel(
+    favorites: List<FavoriteContact>,
+    onCall: (String) -> Unit
+) {
+    var numberChoice by remember { mutableStateOf<FavoriteContact?>(null) }
+
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        items(favorites, key = { it.id }) { favorite ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(88.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClickLabel = "Anrufen") {
+                        favorite.directNumber?.let(onCall) ?: run { numberChoice = favorite }
+                    }
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
+            ) {
+                ContactAvatar(name = favorite.name, photoUri = favorite.photoUri, size = 64.dp)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = favorite.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    numberChoice?.let { favorite ->
+        AlertDialog(
+            onDismissRequest = { numberChoice = null },
+            title = { Text(favorite.name) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    favorite.numbers.forEach { entry ->
+                        TextButton(
+                            onClick = {
+                                numberChoice = null
+                                onCall(entry.number)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("${entry.label} • ${entry.number}")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { numberChoice = null }) { Text("Abbrechen") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun CallLogExpressiveCard(
     entry: CallLogEntry,
     shape: RoundedCornerShape,
@@ -309,7 +391,8 @@ private fun CallLogExpressiveCard(
     onToggleExpand: () -> Unit,
     onCall: () -> Unit,
     onOpenInDialpad: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onBlock: (() -> Unit)?
 ) {
     val typeIcon = when (entry.type) {
         CallLog.Calls.INCOMING_TYPE -> Icons.Rounded.CallReceived
@@ -386,7 +469,7 @@ private fun CallLogExpressiveCard(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -406,6 +489,13 @@ private fun CallLogExpressiveCard(
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Löschen")
+                        }
+                        if (onBlock != null) {
+                            TextButton(onClick = onBlock) {
+                                Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Blockieren")
+                            }
                         }
                     }
                 }

@@ -21,8 +21,8 @@ android {
         applicationId = "de.klaranruf.dialer"
         minSdk = 30
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.2.0"
+        versionCode = 8
+        versionName = "2.3.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -96,4 +96,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
 }

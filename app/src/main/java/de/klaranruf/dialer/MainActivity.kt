@@ -2,11 +2,13 @@ package de.klaranruf.dialer
 
 import android.Manifest
 import android.app.role.RoleManager
-import android.telecom.TelecomManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.CallLog
+import android.telecom.TelecomManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -52,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +77,7 @@ import de.klaranruf.dialer.ui.screens.HomeScreen
 import de.klaranruf.dialer.ui.screens.SettingsScreen
 import de.klaranruf.dialer.ui.theme.KlarAnrufTheme
 import de.klaranruf.dialer.ui.viewmodel.MainViewModel
+import de.klaranruf.dialer.ui.viewmodel.StartTarget
 import kotlinx.coroutines.launch
 
 private enum class ActiveSection {
@@ -91,13 +95,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AudioPreferences.init(this)
-        val openKeypad = handleIncomingDialIntent(intent)
+        // Nach Drehen/Neuerstellung nicht erneut auswerten, sonst überschreibt der alte Link die Eingabe
+        if (savedInstanceState == null) handleStartIntent(intent)
 
         setContent {
             KlarAnrufTheme {
                 PixelPhoneRoot(
                     viewModel = viewModel,
-                    initialSection = if (openKeypad) ActiveSection.KEYPAD else ActiveSection.HOME,
                     onPlaceCall = { number -> PhoneRepository.placeCall(this, number) },
                     onOpenInCall = {
                         startActivity(
@@ -114,28 +118,29 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingDialIntent(intent)
+        handleStartIntent(intent)
     }
 
-    private fun handleIncomingDialIntent(intent: Intent?): Boolean {
-        if (intent == null) return false
-        val action = intent.action
-        if (action == Intent.ACTION_DIAL || action == Intent.ACTION_VIEW) {
-            val number = intent.data?.schemeSpecificPart?.trim()
-            if (!number.isNullOrBlank()) {
-                viewModel.setDialNumber(number)
-                return true
-            }
-            if (action == Intent.ACTION_DIAL) return true
+    private fun handleStartIntent(intent: Intent?) {
+        val action = intent?.action
+        if (action != Intent.ACTION_DIAL && action != Intent.ACTION_VIEW) return
+        if (intent.type == CallLog.Calls.CONTENT_TYPE) {
+            viewModel.requestStart(StartTarget.CALL_LOG)
+            return
         }
-        return false
+        val number = intent.data?.schemeSpecificPart?.trim()
+        if (!number.isNullOrBlank()) {
+            viewModel.setDialNumber(number)
+            viewModel.requestStart(StartTarget.KEYPAD)
+        } else if (action == Intent.ACTION_DIAL) {
+            viewModel.requestStart(StartTarget.KEYPAD)
+        }
     }
 }
 
 @Composable
 private fun PixelPhoneRoot(
     viewModel: MainViewModel,
-    initialSection: ActiveSection,
     onPlaceCall: (String) -> Unit,
     onOpenInCall: () -> Unit
 ) {
@@ -144,7 +149,8 @@ private fun PixelPhoneRoot(
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
-    var activeSection by remember { mutableStateOf(initialSection) }
+    var activeSection by rememberSaveable { mutableStateOf(ActiveSection.HOME) }
+    var numberToBlock by remember { mutableStateOf<String?>(null) }
     var isDefaultDialer by remember { mutableStateOf(checkIsDefaultDialer(context)) }
     var permissionRevision by remember { mutableIntStateOf(0) }
     var diagSnapshot by remember { mutableStateOf(DiagLog.captureSnapshot(context)) }
@@ -211,6 +217,23 @@ private fun PixelPhoneRoot(
         viewModel.refreshAll()
     }
 
+    val requestedStart by viewModel.requestedStart.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedStart) {
+        activeSection = when (requestedStart) {
+            StartTarget.KEYPAD -> ActiveSection.KEYPAD
+            StartTarget.CALL_LOG -> ActiveSection.HOME
+            null -> return@LaunchedEffect
+        }
+        viewModel.consumeRequestedStart()
+    }
+
+    // Wer den Anrufverlauf sieht, hat die verpassten Anrufe gesehen
+    LaunchedEffect(activeSection, isDefaultDialer, permissionRevision) {
+        if (activeSection == ActiveSection.HOME && isDefaultDialer) {
+            PhoneRepository.markMissedCallsSeen(context)
+        }
+    }
+
     val audioSettings by AudioPreferences.settings.collectAsStateWithLifecycle()
     val diagEntries by DiagLog.entries.collectAsStateWithLifecycle()
     val callUiState by CallManager.uiState.collectAsStateWithLifecycle()
@@ -219,6 +242,7 @@ private fun PixelPhoneRoot(
     val callLogs by viewModel.filteredCallLogs.collectAsStateWithLifecycle()
     val callLogFilter by viewModel.callLogFilter.collectAsStateWithLifecycle()
     val contacts by viewModel.filteredContacts.collectAsStateWithLifecycle()
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val globalSearch by viewModel.globalSearchQuery.collectAsStateWithLifecycle()
 
     val missingPermissionsCount = remember(permissionRevision) {
@@ -254,7 +278,14 @@ private fun PixelPhoneRoot(
                 isDefaultDialer = checkIsDefaultDialer(context)
                 diagSnapshot = DiagLog.captureSnapshot(context)
             },
-            onClearDiag = { DiagLog.clear() }
+            onClearDiag = { DiagLog.clear() },
+            onManageBlockedNumbers = {
+                runCatching {
+                    context.startActivity(
+                        context.getSystemService(TelecomManager::class.java).createManageBlockedNumbersIntent()
+                    )
+                }
+            }
         )
         return
     }
@@ -423,6 +454,8 @@ private fun PixelPhoneRoot(
                 when (activeSection) {
                     ActiveSection.HOME -> HomeScreen(
                         callLogs = callLogs,
+                        favorites = favorites,
+                        canBlockNumbers = isDefaultDialer,
                         searchContacts = contacts,
                         searchQuery = globalSearch,
                         selectedFilter = callLogFilter,
@@ -434,7 +467,8 @@ private fun PixelPhoneRoot(
                             viewModel.setDialNumber(number)
                             activeSection = ActiveSection.KEYPAD
                         },
-                        onDeleteEntry = viewModel::deleteCallLogEntry
+                        onDeleteEntry = viewModel::deleteCallLogEntry,
+                        onBlockNumber = { number -> numberToBlock = number }
                     )
 
                     ActiveSection.CONTACTS -> ContactsScreen(
@@ -452,6 +486,11 @@ private fun PixelPhoneRoot(
                         onDigit = viewModel::appendDigit,
                         onBackspace = viewModel::backspaceDigit,
                         onClear = viewModel::clearDialNumber,
+                        onCallVoicemail = {
+                            if (!PhoneRepository.callVoicemail(context)) {
+                                Toast.makeText(context, "Keine Mailbox-Nummer hinterlegt", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         onCall = { number -> onPlaceCall(number) },
                         onSelectContact = { contact -> viewModel.setDialNumber(contact.number) }
                     )
@@ -460,6 +499,37 @@ private fun PixelPhoneRoot(
                 }
             }
         }
+    }
+
+    numberToBlock?.let { number ->
+        AlertDialog(
+            onDismissRequest = { numberToBlock = null },
+            title = { Text("$number blockieren?") },
+            text = {
+                Text(
+                    "Anrufe und SMS von dieser Nummer werden auf dem ganzen Gerät abgewiesen. " +
+                        "Aufheben kannst du das unter Einstellungen → Blockierte Nummern."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.blockNumber(number) { success ->
+                            val message = if (success) "$number blockiert" else "Blockieren nicht möglich"
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        }
+                        numberToBlock = null
+                    }
+                ) {
+                    Text("Blockieren")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { numberToBlock = null }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
     }
 
     if (showClearLogDialog) {

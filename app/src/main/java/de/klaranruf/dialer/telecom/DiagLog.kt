@@ -7,12 +7,14 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.os.Build
 import android.telecom.TelecomManager
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import de.klaranruf.dialer.BuildConfig
+import de.klaranruf.dialer.data.bootSafePreferences
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 data class SystemDiagSnapshot(
     val packageName: String,
@@ -35,7 +37,7 @@ object DiagLog {
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
-        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val sp = context.bootSafePreferences(PREFS_NAME)
         prefs = sp
         val raw = sp.getString(KEY_LINES, "").orEmpty()
         _entries.value = if (raw.isBlank()) emptyList() else raw.split("\n").filter { it.isNotBlank() }
@@ -88,7 +90,7 @@ object DiagLog {
     fun formatFullReport(context: Context): String {
         val snap = captureSnapshot(context)
         return buildString {
-            appendLine("=== KlarAnruf Diagnose v2.2.0 ===")
+            appendLine("=== KlarAnruf Diagnose v${BuildConfig.VERSION_NAME} ===")
             appendLine("Gerät: ${snap.deviceModel} (API ${snap.androidSdk})")
             appendLine("App-Paket: ${snap.packageName}")
             appendLine("ROLE_DIALER aktiv: ${snap.roleDialerHeld}")

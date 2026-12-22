@@ -5,12 +5,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import de.klaranruf.dialer.data.CallLogEntry
 import de.klaranruf.dialer.data.ContactEntry
+import de.klaranruf.dialer.data.FavoriteContact
 import de.klaranruf.dialer.data.PhoneRepository
+import de.klaranruf.dialer.data.toFavorites
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -19,6 +22,8 @@ enum class CallLogFilter(val label: String) {
     MISSED("Verpasst"),
     CONTACTS("Kontakte")
 }
+
+enum class StartTarget { KEYPAD, CALL_LOG }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -37,9 +42,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _callLogFilter = MutableStateFlow(CallLogFilter.ALL)
     val callLogFilter: StateFlow<CallLogFilter> = _callLogFilter.asStateFlow()
 
-    val favorites: StateFlow<List<ContactEntry>> = combine(_contacts, _callLogs) { allContacts, _ ->
-        allContacts.filter { it.isStarred }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _requestedStart = MutableStateFlow<StartTarget?>(null)
+
+    /** Ziel aus einem Intent (tel:-Link, verpasster Anruf), auch wenn die App schon offen ist. */
+    val requestedStart: StateFlow<StartTarget?> = _requestedStart.asStateFlow()
+
+    val favorites: StateFlow<List<FavoriteContact>> = _contacts.map { it.toFavorites() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // T9 + phone number instant matching for the dialpad
     val dialpadMatches: StateFlow<List<ContactEntry>> = combine(
@@ -106,6 +114,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _callLogs.value = PhoneRepository.loadCallLog(ctx)
             _contacts.value = PhoneRepository.loadContacts(ctx)
         }
+    }
+
+    fun requestStart(target: StartTarget) {
+        _requestedStart.value = target
+    }
+
+    fun consumeRequestedStart() {
+        _requestedStart.value = null
+    }
+
+    fun blockNumber(number: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(PhoneRepository.blockNumber(getApplication(), number)) }
     }
 
     fun appendDigit(digit: String) {

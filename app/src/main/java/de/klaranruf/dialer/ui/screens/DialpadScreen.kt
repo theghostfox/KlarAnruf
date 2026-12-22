@@ -94,6 +94,7 @@ fun DialpadScreen(
     onDigit: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
+    onCallVoicemail: () -> Unit,
     onCall: (String) -> Unit,
     onSelectContact: (ContactEntry) -> Unit
 ) {
@@ -277,6 +278,9 @@ fun DialpadScreen(
                                                     if (key.longPressValue != null) {
                                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                         onDigit(key.longPressValue)
+                                                    } else if (key.digit == "1" && number.isEmpty()) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        onCallVoicemail()
                                                     }
                                                 }
                                             )
