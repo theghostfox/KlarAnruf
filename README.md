@@ -1,4 +1,4 @@
-# Telefon (KlarAnruf v2.3.0) – Pixel-Standard-Telefon-App mit Audio-Zwang
+# Telefon (KlarAnruf v2.3.1) – Pixel-Standard-Telefon-App mit Audio-Zwang
 
 Nachbau der aktuellen **Google-Telefon-App (Material 3 Expressive)** für Pixel-Smartphones (Android 11–17 / Pixel 10a) – ergänzt um die automatische Audio-Erzwingung auf **Ohrmuschel** oder **Telefonlautsprecher** statt Bluetooth.
 

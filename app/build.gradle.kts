@@ -21,8 +21,8 @@ android {
         applicationId = "de.klaranruf.dialer"
         minSdk = 30
         targetSdk = 36
-        versionCode = 8
-        versionName = "2.3.0"
+        versionCode = 9
+        versionName = "2.3.1"
 
         vectorDrawables {
             useSupportLibrary = true
